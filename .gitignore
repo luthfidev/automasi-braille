@@ -1,0 +1,8 @@
+venv/
+.env
+data/uploads/
+data/workdir/
+data/outputs/
+__pycache__/
+*.pyc
+.DS_Store
