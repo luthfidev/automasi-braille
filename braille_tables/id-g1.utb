@@ -1,0 +1,134 @@
+# Tabel Braille Bahasa Indonesia (Tingkat 1)
+# Standar: Keputusan Menteri Pendidikan Nasional No. 53/U/2000
+# ---------------------------------------------------------
+
+space \s 0
+
+# alfabet (a-z)
+lowercase a 1
+base uppercase A a
+lowercase b 12
+base uppercase B b
+lowercase c 14
+base uppercase C c
+lowercase d 145
+base uppercase D d
+lowercase e 15
+base uppercase E e
+lowercase f 124
+base uppercase F f
+lowercase g 1245
+base uppercase G g
+lowercase h 125
+base uppercase H h
+lowercase i 24
+base uppercase I i
+lowercase j 245
+base uppercase J j
+lowercase k 13
+base uppercase K k
+lowercase l 123
+base uppercase L l
+lowercase m 134
+base uppercase M m
+lowercase n 1345
+base uppercase N n
+lowercase o 135
+base uppercase O o
+lowercase p 1234
+base uppercase P p
+lowercase q 12345
+base uppercase Q q
+lowercase r 1235
+base uppercase R r
+lowercase s 234
+base uppercase S s
+lowercase t 2345
+base uppercase T t
+lowercase u 136
+base uppercase U u
+lowercase v 1236
+base uppercase V v
+lowercase w 2456
+base uppercase W w
+lowercase x 1346
+base uppercase X x
+lowercase y 13456
+base uppercase Y y
+lowercase z 1356
+base uppercase Z z
+
+# angka (1-0)
+digit 1 1
+litdigit 1 1
+digit 2 12
+litdigit 2 12
+digit 3 14
+litdigit 3 14
+digit 4 145
+litdigit 4 145
+digit 5 15
+litdigit 5 15
+digit 6 124
+litdigit 6 124
+digit 7 1245
+litdigit 7 1245
+digit 8 125
+litdigit 8 125
+digit 9 24
+litdigit 9 24
+digit 0 245
+litdigit 0 245
+
+# tanda baca dasar
+punctuation . 256
+punctuation , 2
+punctuation ; 23
+punctuation : 25
+punctuation ? 236
+punctuation ! 235
+
+# kurung buka & tutup
+punctuation ( 2356
+punctuation ) 2356
+
+# garis miring, hubung, pisah
+punctuation / 34
+punctuation - 36
+punctuation — 36-36
+
+# petik ganda buka & tutup
+punctuation " 236
+punctuation “ 236
+punctuation ” 356
+
+# petik tunggal buka, tutup & Apostrof
+punctuation ‘ 6-236
+punctuation ’ 356-3
+punctuation ' 3
+
+# simbol lainnya
+punctuation … 3-3-3
+punctuation * 35-35
+math ± 26-35
+
+# indikator angka
+numsign 3456
+# koma & titik dua tidak memutus format angka
+numericmodechars ,:
+# tanda hubung (-) dan miring (/) tidak memutus format angka di tengah-tengah
+# midendnumericmodechars -/
+
+# indikator huruf kapital
+capsletter 6
+begcapsword 6-6
+begcaps 6-6-6
+endcaps 6-6
+
+# indikator kursif / miring / tebal (berdasarkan jumlah kata di pdf)
+emphclass italic
+emphletter italic 46
+begemphword italic 46
+lenemphphrase italic 4
+begemphphrase italic 46-46
+endemphphrase italic before 46
