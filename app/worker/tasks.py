@@ -6,7 +6,7 @@ import zipfile
 import time
 from app.core.celery_app import celery_app
 from app.core.gc_cleaner import run_garbage_collection
-# from app.parser.json_to_xhtml import convert_json_to_xhtml
+from app.parser.json_to_xhtml import convert_json_to_xhtml
 
 logger = logging.getLogger(__name__)
 
@@ -69,14 +69,15 @@ def process_dom_and_daisy_task(self, json_path: str, work_dir: str, task_id: str
     """
     logger.info(f"[TASK 2] Memulai parser & rendering untuk: {json_path}")
     
-    # 1. GENERATE XHTML (Akan diaktifkan nanti di Fase 2)
+    # 1. GENERATE XHTML (Python DOM Manipulation)
     xhtml_path = os.path.join(work_dir, f"{task_id}.xhtml")
-    # convert_json_to_xhtml(json_path, xhtml_path)
+    convert_json_to_xhtml(json_path, xhtml_path)
+    logger.info(f"XHTML berhasil dibuat: {xhtml_path}")
     
     # --- SIMULASI FILE UNTUK SEMENTARA AGAR TIDAK ERROR ---
     # Hapus blok simulasi ini jika convert_json_to_xhtml sudah aktif
-    with open(xhtml_path, 'w') as f:
-        f.write("<html><body><p>Simulasi</p></body></html>")
+    # with open(xhtml_path, 'w') as f:
+    #    f.write("<html><body><p>Simulasi</p></body></html>")
     # -------------------------------------------------------
 
     # Lokasi Resource (CSS & Tabel Liblouis dari luar workdir)
