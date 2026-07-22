@@ -1,0 +1,224 @@
+@namespace epub "http://www.idpf.org/2007/ops";
+
+@text-transform id-braille { 
+    system: liblouis; 
+    table: url('id-g1.utb'); 
+}
+
+@media embossed {
+
+    body { 
+        text-transform: id-braille; 
+        display: block;
+        line-height: 1; 
+    }
+
+    p { 
+        text-indent: 2; 
+        display: block;
+    }
+    
+    h1, h2, h3, h4, h5, h6 {
+        display: block;
+        text-align: center;
+    }
+
+    /* ==========================================
+       1. PENGATURAN LIST & SUB-LIST
+       ========================================== */
+    ul, ol { 
+        list-style-type: none; 
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+
+    li {
+        display: block;
+        margin-left: 2;   
+        text-indent: -2;  
+        margin-top: 1;    
+    }
+
+    /* Sub-list sejajar dengan teks induk (Petak 3) */
+    li li {
+        margin-top: 0;
+        margin-left: 2;
+        text-indent: 0;
+    }
+
+    li ul, li ol {
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+    
+    /* ==========================================
+       2. PENGATURAN TABEL LINIER
+       ========================================== */
+    .tabel-linear {
+        display: block;
+        margin-left: 2; 
+        text-indent: -2; 
+        margin-top: 0;
+    }
+
+    .garis-tabel {
+        display: block;
+        text-indent: 0;
+        margin-left: 0;
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+
+    /* ==========================================
+       3. PENGATURAN HALAMAN & NAMED PAGES
+       ========================================== */
+    div.page[data-page] {
+        string-set: print-page attr(data-page);
+    }
+
+    .page::after {
+        display: block;
+        text-align: right;
+        content: leader('⠤') attr(data-page); 
+        margin-bottom: 1;
+    }
+
+    /* Pemicu Named Pages dipasang pada tag <section> pembungkus */
+    section.frontmatter { 
+        page: frontmatter; 
+    }
+    
+    /* Reset halaman diletakkan HANYA pada root section agar Dotify tidak crash */
+    section.mainmatter { 
+        page: mainmatter; 
+        counter-reset: page 1; 
+    }
+
+    /* RESET: Paksa angka halaman Braille kembali ke 1 saat transisi */
+    .frontmatter + .mainmatter {
+        counter-reset: page 1;
+    }
+
+    /* Pengaturan Dasar Halaman */
+    @page {
+        size: 39 27;
+        margin-top: 1;
+        margin-bottom: 1;
+        
+        @top-right {
+            text-transform: id-braille;
+            display: block;
+            text-align: right;
+        }
+
+        @bottom-right {
+            text-transform: id-braille;
+            display: block;
+            text-align: right;
+        }
+    }
+
+    /* ==========================================
+       DAFTAR ISI OTOMATIS (TOC DINAMIS)
+       ========================================== */
+    
+    /* 1. Menentukan Elemen yang Akan Ditangkap */
+    h1, h2, h3 {
+        display: block;
+        text-align: center;
+        margin-top: 1;
+        margin-bottom: 1;
+        /* Opsional: string-set jika Anda ingin memasukkan judul ke running header */
+    }
+
+    /* 2. DAISY Pipeline Toc-Generation (Pembuatan Kerangka TOC) */
+    /* DAISY memiliki pseudo-elemen kustom untuk men-generate TOC murni dari CSS */
+    @toc {
+        content: toc(heading);
+    }
+    
+    /* 3. Penataan Baris pada Daftar Isi Dinamis */
+    /* Selector ini akan menangkap item yang digenerate oleh fungsi @toc di atas */
+    toc-item {
+        display: block;
+        margin-left: 2;
+        text-indent: -2;
+    }
+
+    /* 4. Leader Dots & Nomor Halaman Braille (Kanan) */
+    toc-item::after {
+        /* Mencetak rentetan titik 3 dan memanggil counter(page) dari lokasi target H1/H2 tersebut */
+        content: leader('⠄') " " target-counter(attr(href), print-page) "  " target-counter(attr(href), page);
+    }
+
+    /* ==========================================
+       4. FORMAT DAFTAR GAMBAR/TABEL STATIS
+       ========================================== */
+    ul.toc-static {
+        list-style-type: none;
+        margin-top: 1;
+        margin-bottom: 1;
+    }
+
+    ul.toc-static li {
+        display: block;
+        margin-left: 2;    /* Indentasi gantung: baris kedua dst menjorok 2 sel */
+        text-indent: -2;   /* Baris pertama tetap di petak 1 */
+    }
+
+    /* Menyisipkan deretan titik 3 secara otomatis 
+       di antara Judul Gambar dan Nomor Halaman */
+    ul.toc-static .toc-title::after {
+        content: leader('⠄');
+    }
+
+    /* ------------------------------------------
+       A. FRONTMATTER (Halaman Angka Romawi)
+       ------------------------------------------ */
+    @page frontmatter:right {
+        margin-left: 4; 
+        @top-right {
+            content: counter(page, lower-roman);
+        }
+        @bottom-right {
+            content: string(print-page);
+        }
+    }
+    
+    @page frontmatter:left { 
+        margin-right: 4; 
+        @top-right {
+            content: counter(page, lower-roman) "    ";
+            white-space: pre-wrap;
+        }
+        @bottom-right {
+            content: string(print-page) "    ";
+            white-space: pre-wrap;
+        }
+    }
+
+    /* ------------------------------------------
+       B. MAINMATTER (Halaman Angka Arab/Desimal)
+       ------------------------------------------ */
+    @page mainmatter:right {
+        margin-left: 4; 
+        @top-right {
+            content: counter(page, decimal);
+        }
+        @bottom-right {
+            content: string(print-page);
+        }
+    }
+    
+    @page mainmatter:left { 
+        margin-right: 4; 
+        @top-right {
+            content: counter(page, decimal) "    ";
+            white-space: pre-wrap;
+        }
+        @bottom-right {
+            content: string(print-page) "    ";
+            white-space: pre-wrap;
+        }
+    }
+}
