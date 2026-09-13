@@ -7,10 +7,19 @@ import time
 from app.core.celery_app import celery_app
 from app.core.gc_cleaner import run_garbage_collection
 from app.parser.json_to_xhtml import convert_json_to_xhtml
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-DAISY_API_URL = os.getenv("DAISY_API_URL", "http://localhost:8181/ws")
+# Mendapatkan base directory proyek secara dinamis
+BASE_DIR = Path(__file__).resolve().parent.parent.parent  # Menunjuk ke /automasi-braille-v2
+
+# Membaca konfigurasi dengan fallback yang aman
+DAISY_API_URL = os.environ.get("DAISY_API_URL", "http://localhost:8181/ws")
+RESOURCES_DIR = os.path.join(BASE_DIR, "resources")
+
+# CUSTOM_TABLE_PATH = os.path.join(RESOURCES_DIR, "id-g1.utb")
+GLOBAL_CSS_PATH = os.path.join(RESOURCES_DIR, "layout.css")
 
 @celery_app.task(bind=True, name='app.worker.tasks.run_marker_task')
 def run_marker_task(self, pdf_path: str, work_dir: str) -> str:
@@ -28,6 +37,8 @@ def run_marker_task(self, pdf_path: str, work_dir: str) -> str:
     marker_command = [
         "marker_single", 
         pdf_path,
+        "--disable_ocr",
+        # "--debug",
         "--output_format", "json",
         "--output_dir", marker_out_dir,
         "--paginate_output",
@@ -66,86 +77,118 @@ def run_marker_task(self, pdf_path: str, work_dir: str) -> str:
 def process_dom_and_daisy_task(self, json_path: str, work_dir: str, task_id: str) -> str:
     """
     TASK 2: Dieksekusi di antrean 'light_cpu_queue'
+    Bertugas memanipulasi DOM (JSON ke XHTML) dan merender ke PEF via DAISY REST API (ZIP Payload).
     """
+    import zipfile
+    from app.parser.json_to_xhtml import convert_json_to_xhtml
+    
     logger.info(f"[TASK 2] Memulai parser & rendering untuk: {json_path}")
     
-    # 1. GENERATE XHTML (Python DOM Manipulation)
+    # 1. GENERATE XHTML
     xhtml_path = os.path.join(work_dir, f"{task_id}.xhtml")
     convert_json_to_xhtml(json_path, xhtml_path)
     logger.info(f"XHTML berhasil dibuat: {xhtml_path}")
-    
-    # --- SIMULASI FILE UNTUK SEMENTARA AGAR TIDAK ERROR ---
-    # Hapus blok simulasi ini jika convert_json_to_xhtml sudah aktif
-    # with open(xhtml_path, 'w') as f:
-    #    f.write("<html><body><p>Simulasi</p></body></html>")
-    # -------------------------------------------------------
 
-    # Lokasi Resource (CSS & Tabel Liblouis dari luar workdir)
+    # Lokasi Resource
     BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    CUSTOM_TABLE_PATH = os.path.join(BASE_DIR, "resources", "id-g1.utb")
+    # CUSTOM_TABLE_PATH = os.path.join(BASE_DIR, "resources", "id-g1.utb")
     GLOBAL_CSS_PATH = os.path.join(BASE_DIR, "resources", "layout.css")
-
-    # 2. BUNGKUS KE ZIP UNTUK DIKIRIM KE DAISY REST API
+    
+    # 2. BUNGKUS KE ZIP UNTUK DIKIRIM (PORTABILITAS 100%)
     zip_path = os.path.join(work_dir, f"{task_id}_payload.zip")
-    with zipfile.ZipFile(zip_path, 'w') as zipf:
+    
+    with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
         zipf.write(xhtml_path, arcname="source.xhtml")
-        
-        # PENTING: Cek apakah resource ada sebelum di-zip, untuk menghindari error
-        if os.path.exists(CUSTOM_TABLE_PATH):
-            zipf.write(CUSTOM_TABLE_PATH, arcname="id-g1.utb")
-        if os.path.exists(GLOBAL_CSS_PATH):
-            zipf.write(GLOBAL_CSS_PATH, arcname="layout.css")
+        zipf.write(GLOBAL_CSS_PATH, arcname="layout.css")
 
-    # 3. KIRIM KE DAISY PIPELINE REST API (PORT 8181)
+    # 3. KIRIM KE DAISY PIPELINE REST API
     logger.info("Mengirim payload ZIP ke DAISY Pipeline REST API...")
     
-    # Script XML yang memberi tahu DAISY apa yang harus dikerjakan
-    job_request_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+    # PERBAIKAN: Hapus opsi transform karena id-g1.utb sudah dipanggil oleh layout.css
+    job_request_xml = f"""<?xml version="1.0" encoding="UTF-8" standalone="no"?>
     <jobRequest xmlns="http://www.daisy.org/ns/pipeline/data">
         <script href="{DAISY_API_URL}/scripts/html-to-pef"/>
         <input name="source">
-            <file src="source.xhtml"/>
+            <item value="source.xhtml"/>
         </input>
         <option name="stylesheet">layout.css</option>
-        <option name="transform">id-g1.utb</option>
+        <option name="braille-code"></option>
         <option name="duplex">true</option>
+        <option name="include-preview">true</option>
+        <option name="include-pdf">true</option>
     </jobRequest>
     """
 
     try:
-        # Mengirim POST Request berisi XML instruksi dan file ZIP payload
-        response = requests.post(
-            f"{DAISY_API_URL}/jobs",
-            data={'job-data': job_request_xml},
-            files={'job-data': ('payload.zip', open(zip_path, 'rb'), 'application/zip')}
-        )
+        files = [
+            ('job-request', ('request.xml', job_request_xml, 'application/xml')),
+            ('job-data', ('payload.zip', open(zip_path, 'rb'), 'application/zip'))
+        ]
+        
+        response = requests.post(f"{DAISY_API_URL}/jobs", files=files)
         response.raise_for_status()
         
-        # Ekstrak Job ID dari response DAISY
         job_id = response.text.split('id="')[1].split('"')[0]
         logger.info(f"Job berhasil diterima DAISY dengan ID: {job_id}")
         
-        # 4. POLLING (Menunggu DAISY selesai bekerja di background)
+        # 4. POLLING & UNDUH HASIL
         status = "RUNNING"
         while status in ["RUNNING", "IDLE"]:
-            time.sleep(3) # Cek setiap 3 detik
+            time.sleep(3)
             status_resp = requests.get(f"{DAISY_API_URL}/jobs/{job_id}")
             status = status_resp.text.split('status="')[1].split('"')[0]
             logger.info(f"Status DAISY: {status}")
             
-        if status == "DONE":
-            # Download file hasil (PEF) dari server DAISY
+        if status == "SUCCESS":
+            # Unduh file hasil (ZIP) dari server DAISY
             result_resp = requests.get(f"{DAISY_API_URL}/jobs/{job_id}/result")
-            pef_output_path = os.path.join(work_dir, f"{task_id}_output.zip")
             
-            with open(pef_output_path, 'wb') as f:
+            OUTPUTS_DIR = os.path.join(BASE_DIR, "data", "outputs", task_id)
+            os.makedirs(OUTPUTS_DIR, exist_ok=True)
+            
+            temp_zip_path = os.path.join(work_dir, f"result_{task_id}.zip")
+            with open(temp_zip_path, 'wb') as f:
                 f.write(result_resp.content)
                 
-            logger.info(f"File PEF sukses di-render via API: {pef_output_path}")
-            return pef_output_path
+            # Ekstrak ZIP ke dalam folder output
+            with zipfile.ZipFile(temp_zip_path, 'r') as zip_ref:
+                zip_ref.extractall(OUTPUTS_DIR)
+                
+            # --- POST-PROCESSING: KOREKSI METADATA BAHASA ---
+            import glob
+            pef_files = glob.glob(os.path.join(OUTPUTS_DIR, "**", "*.pef"), recursive=True)
+            
+            for pef_file in pef_files:
+                try:
+                    with open(pef_file, 'r', encoding='utf-8') as f:
+                        content = f.read()
+
+                    # Ubah tag bahasa hasil konversi secara presisi
+                    fixed_content = content.replace("<dc:language>en</dc:language>", "<dc:language>id</dc:language>")
+
+                    with open(pef_file, 'w', encoding='utf-8') as f:
+                        f.write(fixed_content)
+                    logger.info(f"Metadata bahasa pada PEF berhasil dikoreksi menjadi 'id': {pef_file}")
+                except Exception as e:
+                    logger.warning(f"Gagal mengoreksi metadata bahasa pada PEF: {e}")
+            # ------------------------------------------------
+
+            if pef_files:
+                rel_path = os.path.relpath(pef_files[0], os.path.join(BASE_DIR, "data", "outputs"))
+                return rel_path.replace("\\", "/") 
+            else:
+                return f"{task_id}/"
+            
         else:
+            log_resp = requests.get(f"{DAISY_API_URL}/jobs/{job_id}/log")
+            logger.error(f"Log DAISY Error: {log_resp.text}")
             raise Exception(f"DAISY Gagal dengan status: {status}")
             
+    except requests.exceptions.HTTPError as e:
+        logger.error("====== [DEBUG] DETAIL ERROR DARI DAISY PIPELINE ======")
+        logger.error(e.response.text)
+        logger.error("======================================================")
+        raise Exception(f"DAISY API Error: {e.response.status_code} - {e.response.text}")
     except Exception as e:
         logger.error(f"Gagal saat berkomunikasi dengan DAISY API: {e}")
         raise Exception(f"DAISY API Error: {str(e)}")

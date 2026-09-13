@@ -1,0 +1,13 @@
+# Liblouis YAML test for Indonesian Grade 1 (EBI) - Symmetrical Tests
+display: unicode.dis
+table: id-g1.utb
+
+flags: {testmode: bothDirections}
+tests:
+  - [abcdefghijklmnopqrstuvwxyz, "⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚⠅⠇⠍⠝⠕⠏⠟⠗⠎⠞⠥⠧⠺⠭⠽⠵"]
+  - ["haloo! apa kabar? luar biasa.", "⠓⠁⠇⠕⠕⠖⠀⠁⠏⠁⠀⠅⠁⠃⠁⠗⠦⠀⠇⠥⠁⠗⠀⠃⠊⠁⠎⠁⠲"]
+  - ["anak-anak bermain: lari, melompat.", "⠁⠝⠁⠅⠤⠁⠝⠁⠅⠀⠃⠑⠗⠍⠁⠊⠝⠒⠀⠇⠁⠗⠊⠂⠀⠍⠑⠇⠕⠍⠏⠁⠞⠲"]
+  - ["Dia berkata, \"Merdeka!\"", "⠠⠙⠊⠁⠀⠃⠑⠗⠅⠁⠞⠁⠂⠀⠦⠠⠍⠑⠗⠙⠑⠅⠁⠖⠴"]
+  - ["(kelas)", "⠶⠅⠑⠇⠁⠎⠶"]
+  - ["buku/pensil", "⠃⠥⠅⠥⠌⠏⠑⠝⠎⠊⠇"]
+  - ["elipsis...", "⠑⠇⠊⠏⠎⠊⠎⠄⠄⠄"]

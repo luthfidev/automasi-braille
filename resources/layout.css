@@ -1,15 +1,26 @@
 @namespace epub "http://www.idpf.org/2007/ops";
 
-@text-transform id-braille { 
-    system: liblouis; 
-    table: url('id-g1.utb'); 
+/* @text-transform id-g1 {
+    system: liblouis;
+    src: local('id-g1.utb');
+} */
+
+@text-transform { 
+    name: id-g1; 
+    system: -epub-louis-translate; 
+    src: local('id-g1.utb'); 
 }
 
 @media embossed {
+    /* body { 
+        text-transform: id-g1;
+        display: block;
+        line-height: 1; 
+    } */
 
     body { 
-        text-transform: id-braille; 
-        display: block;
+        -epub-text-transform: id-g1; 
+        display: block; 
         line-height: 1; 
     }
 
@@ -88,15 +99,8 @@
         page: frontmatter; 
     }
     
-    /* Reset halaman diletakkan HANYA pada root section agar Dotify tidak crash */
     section.mainmatter { 
         page: mainmatter; 
-        counter-reset: page 1; 
-    }
-
-    /* RESET: Paksa angka halaman Braille kembali ke 1 saat transisi */
-    .frontmatter + .mainmatter {
-        counter-reset: page 1;
     }
 
     /* Pengaturan Dasar Halaman */
@@ -106,13 +110,13 @@
         margin-bottom: 1;
         
         @top-right {
-            text-transform: id-braille;
+            /* text-transform: id-braille; */
             display: block;
             text-align: right;
         }
 
         @bottom-right {
-            text-transform: id-braille;
+            /* text-transform: id-braille; */
             display: block;
             text-align: right;
         }
@@ -129,26 +133,6 @@
         margin-top: 1;
         margin-bottom: 1;
         /* Opsional: string-set jika Anda ingin memasukkan judul ke running header */
-    }
-
-    /* 2. DAISY Pipeline Toc-Generation (Pembuatan Kerangka TOC) */
-    /* DAISY memiliki pseudo-elemen kustom untuk men-generate TOC murni dari CSS */
-    @toc {
-        content: toc(heading);
-    }
-    
-    /* 3. Penataan Baris pada Daftar Isi Dinamis */
-    /* Selector ini akan menangkap item yang digenerate oleh fungsi @toc di atas */
-    toc-item {
-        display: block;
-        margin-left: 2;
-        text-indent: -2;
-    }
-
-    /* 4. Leader Dots & Nomor Halaman Braille (Kanan) */
-    toc-item::after {
-        /* Mencetak rentetan titik 3 dan memanggil counter(page) dari lokasi target H1/H2 tersebut */
-        content: leader('⠄') " " target-counter(attr(href), print-page) "  " target-counter(attr(href), page);
     }
 
     /* ==========================================
