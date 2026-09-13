@@ -1,12 +1,12 @@
-#+language: id
-#+region: ID
+#+language: en
+#+region: US
 #+grade: 1
 #+dots: 6
 #+type: literary
 #+contraction: none
 #+display-name: Indonesian Grade 1 (6-dot)
 #+name: id-g1
-#+system: -epub-louis-translate
+#+system: liblouis
 
 # Tabel Braille Bahasa Indonesia (Tingkat 1)
 # Standar: Keputusan Menteri Pendidikan Nasional No. 53/U/2000

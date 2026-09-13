@@ -1,26 +1,14 @@
 @namespace epub "http://www.idpf.org/2007/ops";
 
-/* @text-transform id-g1 {
-    system: liblouis;
-    src: local('id-g1.utb');
-} */
-
-@text-transform { 
-    name: id-g1; 
-    system: -epub-louis-translate; 
-    src: local('id-g1.utb'); 
+@text-transform id-braille { 
+    system: liblouis; 
+    table: url('id-g1.utb'); 
 }
 
 @media embossed {
-    /* body { 
-        text-transform: id-g1;
-        display: block;
-        line-height: 1; 
-    } */
-
     body { 
-        -epub-text-transform: id-g1; 
-        display: block; 
+        text-transform: id-braille; 
+        display: block;
         line-height: 1; 
     }
 

@@ -91,15 +91,15 @@ def process_dom_and_daisy_task(self, json_path: str, work_dir: str, task_id: str
 
     # Lokasi Resource
     BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    # CUSTOM_TABLE_PATH = os.path.join(BASE_DIR, "resources", "id-g1.utb")
+    CUSTOM_TABLE_PATH = os.path.join(BASE_DIR, "resources", "id-g1.utb")
     GLOBAL_CSS_PATH = os.path.join(BASE_DIR, "resources", "layout.css")
     
     # 2. BUNGKUS KE ZIP UNTUK DIKIRIM (PORTABILITAS 100%)
-    zip_path = os.path.join(work_dir, f"{task_id}_payload.zip")
-    
+    zip_path = os.path.join(work_dir, f"{task_id}.zip")
     with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
         zipf.write(xhtml_path, arcname="source.xhtml")
         zipf.write(GLOBAL_CSS_PATH, arcname="layout.css")
+        zipf.write(CUSTOM_TABLE_PATH, arcname="id-g1.utb")
 
     # 3. KIRIM KE DAISY PIPELINE REST API
     logger.info("Mengirim payload ZIP ke DAISY Pipeline REST API...")
