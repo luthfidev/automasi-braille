@@ -8,8 +8,6 @@ from .cleaners import clean_heading_text, clean_body_text, get_raw_text, is_cont
 logger = logging.getLogger(__name__)
 
 class BlockProcessor(ABC):
-    
-    # PERUBAHAN ARSITEKTUR MUTLAK: can_process sekarang menerima block seutuhnya dan context
     @abstractmethod
     def can_process(self, block: dict, context: 'XHTMLBuilder') -> bool:
         pass
@@ -131,24 +129,49 @@ class TableProcessor(BlockProcessor):
     
     def process(self, block: dict, parent_node, builder_context: 'XHTMLBuilder'):
         builder_context.last_list_node = None
-        builder_context.last_toc_node = None
-        table_htmls = []
         
+        # Ekstrak semua blok tabel (bisa tunggal atau dalam group)
+        tables = []
         if block.get('block_type') == 'TableGroup':
-            children = block.get('children') or []
-            for c in children:
+            for c in block.get('children') or []:
                 if c.get('block_type') == 'Caption':
                     builder_context.append_rich_text(parent_node, "p", c.get('html', ''))
                 elif c.get('block_type') == 'Table':
-                    table_htmls.append(c.get('html', ''))
+                    tables.append(c)
         else:
-            table_htmls.append(block.get('html', ''))
+            tables.append(block)
         
-        for html in table_htmls:
-            if "TableOfContents" in str(block) or "—" in html or "..." in html:
+        for tbl in tables:
+            html_content = tbl.get('html', '')
+            soup = BeautifulSoup(html_content, "html.parser")
+            rows = soup.find_all('tr')
+            
+            # =========================================================
+            # FALLBACK PENYELAMAT: Jika AI Marker gagal membuat tag <tr>
+            # =========================================================
+            if not rows and tbl.get('children'):
+                has_line = False
+                for child in tbl.get('children'):
+                    if child.get('block_type') == 'Line':
+                        has_line = True
+                        line_text = get_raw_text(child.get('html', ''))
+                        if line_text.strip():
+                            p_data = ET.SubElement(parent_node, "p")
+                            p_data.set("class", "tabel-linear")
+                            # Ubah spasi ganda menjadi titik koma
+                            p_data.text = line_text.replace('   ', '; ').replace('  ', '; ')
+                if has_line:
+                    continue # Jika fallback berhasil, lanjut ke tabel berikutnya
+
+            if not rows:
+                continue
+
+            # =========================================================
+            # PARSING TABEL NORMAL
+            # =========================================================
+            if "TableOfContents" in str(tbl) or "—" in html_content or "..." in html_content:
                 try:
-                    soup = BeautifulSoup(html, "html.parser")
-                    for row in soup.find_all('tr'):
+                    for row in rows:
                         row_text = row.get_text(separator=" ", strip=True)
                         if row_text:
                             p_tag = ET.SubElement(parent_node, "p")
@@ -158,10 +181,6 @@ class TableProcessor(BlockProcessor):
                     pass
 
             try:
-                soup = BeautifulSoup(html, "html.parser")
-                rows = soup.find_all('tr')
-                if not rows: continue
-
                 headers = []
                 thead = soup.find('thead')
                 if thead:
@@ -174,15 +193,9 @@ class TableProcessor(BlockProcessor):
 
                 num_cols = len(headers)
                 
-                # ========================================================
-                # STATEFUL TABLE MEMORY: Hindari duplikasi header tabel
-                # ========================================================
                 if builder_context.last_table_headers == headers:
-                    # Ini adalah tabel sambungan dari halaman sebelumnya!
-                    # Jangan cetak "X kolom:" dan garis pembatas ":::" lagi.
                     pass 
                 else:
-                    # Ini tabel baru. Cetak Header dan Garis, lalu simpan ke memori.
                     header_str = f"{num_cols} kolom: " + "; ".join(headers)
                     p_header = ET.SubElement(parent_node, "p")
                     p_header.set("class", "tabel-linear")
@@ -191,11 +204,8 @@ class TableProcessor(BlockProcessor):
                     p_line = ET.SubElement(parent_node, "p")
                     p_line.set("class", "garis-tabel")
                     p_line.text = ":" * 35
-                    
-                    # Simpan headers ke state memory
                     builder_context.last_table_headers = headers
 
-                # Cetak Data Baris (Rows)
                 for row in rows:
                     cells = [c.get_text(separator=" ", strip=True) for c in row.find_all(['th', 'td'])]
                     if not cells: continue
@@ -219,11 +229,34 @@ class HeaderProcessor(BlockProcessor):
         builder_context.last_toc_node = None
         
         html_content = block.get('html', '')
-        match = re.search(r'<h(\d)>', html_content, re.IGNORECASE)
-        level = match.group(1) if match else '2'
+        raw_text = get_raw_text(html_content).strip()
         
-        node = ET.SubElement(parent_node, f"h{level}")
-        node.text = clean_heading_text(html_content)
+        # =========================================================
+        # PENYARINGAN HEURISTIK (HEURISTIC FILTER) UNTUK HEADING
+        # =========================================================
+        is_valid_heading = True
+        
+        # 1. Aturan Panjang Karakter: 
+        # Jika teks terlalu panjang (> 120 karakter), ini pasti paragraf yang salah dilabeli AI.
+        if len(raw_text) > 120:
+            is_valid_heading = False
+            
+        # 2. Aturan Tanda Baca Akhir: 
+        # Heading sejati jarang diakhiri titik (.) penuh, kecuali titik-titik leader (...).
+        # Berlaku jika teks cukup panjang (mencegah salah deteksi pada "A." atau "1.")
+        if raw_text.endswith('.') and not raw_text.endswith('...') and len(raw_text) > 25:
+            is_valid_heading = False
+
+        if is_valid_heading:
+            # Jika lolos sensor heuristik, cetak sebagai Heading (h1-h6)
+            match = re.search(r'<h(\d)>', html_content, re.IGNORECASE)
+            level = match.group(1) if match else '2'
+            
+            node = ET.SubElement(parent_node, f"h{level}")
+            node.text = clean_heading_text(html_content)
+        else:
+            # DOWNGRADE: Jika gagal validasi, jatuhkan pangkatnya menjadi paragraf biasa <p>
+            builder_context.append_rich_text(parent_node, "p", html_content)
 
 class TextProcessor(BlockProcessor):
     def can_process(self, block: dict, context: 'XHTMLBuilder') -> bool:
@@ -257,45 +290,33 @@ class PictureProcessor(BlockProcessor):
             if bbox and len(bbox) == 4:
                 if (bbox[2] - bbox[0]) < 50 or (bbox[3] - bbox[1]) < 50:
                     is_decorative = True
+            
             if not is_decorative:
+                # CETAK LANGSUNG: Tidak ada lagi penundaan memori!
                 node = ET.SubElement(parent_node, "p")
                 node.set("class", "gambar")
                 node.text = "(Gambar/Ilustrasi)"
         elif b_type == 'Caption':
             builder_context.append_rich_text(parent_node, "p", block.get('html', ''))
 
-# ========================================================
-# STATEFUL TOC PROCESSOR: Penakluk Cross-Page Amnesia Marker
-# ========================================================
 class TOCProcessor(BlockProcessor):
-    
     def can_process(self, block: dict, context: 'XHTMLBuilder') -> bool:
         b_type = block.get('block_type')
         text = get_raw_text(block.get('html', '')).strip()
 
-        # 1. Pemicu utama jika Marker berbaik hati melabelinya dengan benar
         if b_type in ['TableOfContents', 'TOCItem']:
             context.is_in_toc_mode = True
             return True
 
-        # 2. STATEFUL HIJACKING: Jika kita masih berada di dalam bayang-bayang TOC
         if context.is_in_toc_mode:
-            
-            # Cek apakah teks ini memiliki pola Daftar Isi (berakhir dengan angka)
-            if re.search(r'(?:[\—\–\-\.]\s*)*(\d+)\s*$', text):
-                return True 
+            # SENSOR PINTAR: Jika mendeteksi awal BAB baru, matikan mode TOC!
+            if b_type == 'SectionHeader' and re.match(r'^(BAB|TEMA|BAGIAN)\s+[IVXLCDM\d]+', text, re.IGNORECASE):
+                context.is_in_toc_mode = False
+                return False
                 
-            # Jika Marker ngawur melabeli item TOC sebagai List biasa
-            if b_type in ['ListGroup', 'List', 'ListItem'] and len(text) < 150:
-                return True
-                
-            # Jika Marker melabeli "Bab 1..." di TOC sebagai Header
-            if b_type == 'SectionHeader' and len(text) < 100:
-                return True
-
-            # TRIGGER KELUAR MODE TOC: 
-            # Jika kita menabrak paragraf panjang yang tidak berakhiran angka, 
-            # berarti dokumen sudah benar-benar masuk ke konten utama.
+            if re.search(r'(?:[\—\–\-\.]\s*)*(\d+)\s*$', text): return True 
+            if b_type in ['ListGroup', 'List', 'ListItem'] and len(text) < 150: return True
+            if b_type == 'SectionHeader' and len(text) < 100: return True
             if b_type == 'Text' and len(text) > 80 and not re.search(r'\d+$', text):
                 context.is_in_toc_mode = False
                 return False
@@ -304,7 +325,6 @@ class TOCProcessor(BlockProcessor):
     
     def process(self, block: dict, parent_node, builder_context: 'XHTMLBuilder'):
         builder_context.last_list_node = None
-        
         html_content = block.get('html', '')
         if not html_content:
             for child in block.get('children') or []:
@@ -313,8 +333,6 @@ class TOCProcessor(BlockProcessor):
 
         soup = BeautifulSoup(html_content, "html.parser")
         
-        # LOGIKA PENYAMBUNGAN (CONTINUATION) LINTAS HALAMAN
-        # Kita cek apakah ada elemen TOC dari block sebelumnya di div.page yang SAMA
         if builder_context.last_toc_node is not None and builder_context.last_toc_node in list(parent_node):
             ul_node = builder_context.last_toc_node
         else:
@@ -346,9 +364,15 @@ class TOCProcessor(BlockProcessor):
             span_title.set("class", "toc-title")
             span_title.text = match.group(1).strip()
             
-            span_page = ET.SubElement(li_node, "span")
-            span_page.set("class", "toc-page")
-            span_page.text = match.group(2).strip()
+            span_print_page = ET.SubElement(li_node, "span")
+            span_print_page.set("class", "toc-print-page")
+            span_print_page.text = match.group(2).strip()
+
+            # Link dinamis agar Dotify menghitung Halaman Braille
+            a_braille_page = ET.SubElement(li_node, "a")
+            a_braille_page.set("href", f"#p_{match.group(2).strip()}")
+            a_braille_page.set("class", "toc-braille-page")
+            a_braille_page.text = ""
         else:
             li_node.text = text
 
@@ -357,7 +381,7 @@ class XHTMLBuilder:
     def __init__(self):
         self.last_list_node = None
         self.last_toc_node = None
-        self.last_table_headers = None # STATE BARU: Memori Header Tabel
+        self.last_table_headers = None
         self.is_in_toc_mode = False 
         self.current_page_number = "1"
         
@@ -389,7 +413,6 @@ class XHTMLBuilder:
         b_type = block.get('block_type')
         if not b_type: return
         
-        # Eksekusi dengan menyuapkan data block utuh ke can_process
         for strategy in self.strategies:
             if strategy.can_process(block, self):
                 strategy.process(block, parent_node, self)

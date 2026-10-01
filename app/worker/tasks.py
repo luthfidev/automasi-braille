@@ -38,6 +38,7 @@ def run_marker_task(self, pdf_path: str, work_dir: str) -> str:
         "marker_single", 
         pdf_path,
         "--disable_ocr",
+        # "--force_ocr",
         # "--debug",
         "--output_format", "json",
         "--output_dir", marker_out_dir,

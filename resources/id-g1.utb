@@ -16,6 +16,7 @@
 ### 1. DEFINISI KARAKTER DASAR
 ### =========================================================
 space \s 0
+space \x000d 0 # Abaikan Carriage Return (\r dari Windows)
 
 # Huruf Kecil & Huruf Besar (a-z)
 lowercase a 1 
@@ -144,6 +145,8 @@ punctuation | 123456
 sign > 345            # Tanda sajak
 sign \x00b1 26-35     # Tanda lebih kurang ±
 sign % 1234-15-1235-234-15-1345  # Dieja menjadi "persen"
+punctuation & 12346   # Simbol Dan (&)
+sign @ 4-1            # Simbol At (@)
 
 ### =========================================================
 ### 2. INDIKATOR ANGKA, DESIMAL, RIBUAN, & BATAS MODUS
@@ -172,3 +175,6 @@ begemphword italic 46
 lenemphphrase italic 4
 begemphphrase italic 46-46
 endemphphrase italic before 46 # Penutup cetak miring sebelum kata terakhir
+
+always ^ 6-6-6
+always ~ 6-6

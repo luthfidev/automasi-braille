@@ -22,6 +22,11 @@
         text-align: center;
     }
 
+    /* PERBAIKAN: Memaksa BAB Baru ke Halaman Baru */
+    h1 {
+        page-break-before: always;
+    }
+
     /* ==========================================
        1. PENGATURAN LIST & SUB-LIST
        ========================================== */
@@ -35,10 +40,9 @@
         display: block;
         margin-left: 2;   
         text-indent: -2;  
-        margin-top: 1;    
+        margin-top: 0;    
     }
 
-    /* Sub-list sejajar dengan teks induk (Petak 3) */
     li li {
         margin-top: 0;
         margin-left: 2;
@@ -69,20 +73,17 @@
     }
 
     /* ==========================================
-       3. PENGATURAN HALAMAN & NAMED PAGES
+       3. KEMBALI KE PENGATURAN HALAMAN LAMA (AMAN)
        ========================================== */
-    div.page[data-page] {
+    span.pagebreak[data-page] {
         string-set: print-page attr(data-page);
-    }
-
-    .page::after {
         display: block;
         text-align: right;
         content: leader('⠤') attr(data-page); 
+        margin-top: 1;
         margin-bottom: 1;
     }
 
-    /* Pemicu Named Pages dipasang pada tag <section> pembungkus */
     section.frontmatter { 
         page: frontmatter; 
     }
@@ -91,57 +92,55 @@
         page: mainmatter; 
     }
 
-    /* Pengaturan Dasar Halaman */
     @page {
         size: 39 27;
         margin-top: 1;
         margin-bottom: 1;
         
         @top-right {
-            /* text-transform: id-braille; */
+            text-transform: id-braille;
             display: block;
             text-align: right;
         }
 
         @bottom-right {
-            /* text-transform: id-braille; */
+            text-transform: id-braille;
             display: block;
             text-align: right;
         }
     }
 
     /* ==========================================
-       DAFTAR ISI OTOMATIS (TOC DINAMIS)
+       4. DAFTAR ISI OTOMATIS (TOC DINAMIS)
        ========================================== */
-    
-    /* 1. Menentukan Elemen yang Akan Ditangkap */
-    h1, h2, h3 {
-        display: block;
-        text-align: center;
-        margin-top: 1;
-        margin-bottom: 1;
-        /* Opsional: string-set jika Anda ingin memasukkan judul ke running header */
-    }
-
-    /* ==========================================
-       4. FORMAT DAFTAR GAMBAR/TABEL STATIS
-       ========================================== */
-    ul.toc-static {
-        list-style-type: none;
-        margin-top: 1;
-        margin-bottom: 1;
-    }
-
-    ul.toc-static li {
-        display: block;
-        margin-left: 2;    /* Indentasi gantung: baris kedua dst menjorok 2 sel */
-        text-indent: -2;   /* Baris pertama tetap di petak 1 */
-    }
-
-    /* Menyisipkan deretan titik 3 secara otomatis 
-       di antara Judul Gambar dan Nomor Halaman */
     ul.toc-static .toc-title::after {
         content: leader('⠄');
+    }
+    
+    ul.toc-static .toc-print-page::after {
+        content: "  "; 
+    }
+    
+    ul.toc-static a.toc-braille-page {
+        text-decoration: none;
+        color: inherit;
+    }
+    
+    ul.toc-static a.toc-braille-page::after {
+        content: target-counter(attr(href), page); 
+    }
+
+    /* MENGAKTIFKAN KURSIF & TEBAL DI LIBLOUIS */
+    em, i { 
+        font-style: italic; 
+    }
+    strong, b { 
+        font-weight: bold; 
+    }
+
+    /* PELINDUNG NONUMSIGN */
+    span.nonum::before {
+        content: '⠰'; 
     }
 
     /* ------------------------------------------
