@@ -115,6 +115,8 @@ def process_dom_and_daisy_task(self, json_path: str, work_dir: str, task_id: str
         <option name="stylesheet">layout.css</option>
         <option name="braille-code"></option>
         <option name="duplex">true</option>
+        <option name="output-file-format">(-daisy-file-extension: \.brf)</option>
+        <option name="include-pef">true</option>
         <option name="include-preview">true</option>
         <option name="include-pdf">true</option>
     </jobRequest>

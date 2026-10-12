@@ -44,10 +44,11 @@
             <p><strong>Task ID:</strong> <span id="taskIdDisplay">-</span></p>
             <div id="statusBox" class="status-box">Menunggu inisiasi...</div>
             
-            <div id="downloadSection" class="hidden" style="margin-top: 1.5rem;">
+            <div id="downloadSection" class="hidden" style="margin-top: 1.5rem; display: flex; gap: 1rem;">
                 <a id="downloadBtn" href="#" target="_blank">
                     <button style="background: var(--success);">⬇️ Unduh File PEF/ZIP</button>
                 </a>
+                <button id="previewBtn" type="button" style="background: #475569;">👁️ Buka Preview</button>
             </div>
 
             <!-- Placeholder untuk fase validasi linter & evaluasi CER -->
@@ -146,6 +147,17 @@
                 }
             }, 3000);
         }
+
+        // Menambahkan fungsi klik untuk membuka Preview di Tab Baru
+        const previewBtn = document.getElementById('previewBtn');
+        
+        previewBtn.addEventListener('click', () => {
+            const taskId = taskIdDisplay.innerText;
+            if (!taskId || taskId === '-') return;
+            
+            // Membuka tab baru yang langsung mengarah ke endpoint HTMLResponse kita
+            window.open(`/api/v1/preview/view/${taskId}`, '_blank');
+        });
     </script>
 </body>
 </html>
