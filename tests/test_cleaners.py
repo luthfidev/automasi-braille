@@ -1,9 +1,12 @@
 import pytest
 from app.core.config import settings
-from app.parser.cleaners import clean_body_text, is_continuation
+from app.parser.cleaners import clean_body_text, is_continuation, extract_page_number
 
 C1 = settings.CURSIVE_SINGLE_TOKEN
 C2 = settings.CURSIVE_DOUBLE_TOKEN
+
+cap_start = settings.CAP_PASSAGE_START_TOKEN
+cap_end = settings.CAP_PASSAGE_END_TOKEN
 
 def test_tag_merger():
     # Tag terpecah + kursif 1-3 kata (EBI C.15.b)
@@ -40,7 +43,7 @@ def test_cursive_bold_skips_caption_and_allcaps():
 
 def test_capital_passage_three_or_more_words():
     # EBI C.14.d: kalimat kapital >= 3 kata
-    assert clean_body_text("PROGRAM PENDIDIKAN INKLUSIF") == "^program pendidikan ~inklusif"
+    assert clean_body_text("PROGRAM PENDIDIKAN INKLUSIF") == f"{cap_start}program pendidikan {cap_end}inklusif"
 
 def test_is_continuation():
     assert is_continuation("melanjutkan kalimat sebelumnya yang terputus.") == True
@@ -49,7 +52,14 @@ def test_is_continuation():
     assert is_continuation("Kalimat diawali huruf kapital.") == False
 
 def test_mixed_slash_caps_and_bold():
-    # Workaround begcapsword Liblouis untuk pola SMP/MTs
-    assert clean_body_text("untuk SMP/MTs Kelas VII") == "untuk ~smp/MTs Kelas VII"
+    assert clean_body_text("untuk SMP/MTs Kelas VII") == f"untuk {cap_end}smp/MTs Kelas VII"
     assert clean_body_text("untuk SMP/SMA") == "untuk SMP/SMA"
-    assert clean_body_text("<b>SMP/MTs Kelas VII</b>") == f"<b>{C1}~smp/MTs {C1}Kelas {C1}VII</b>"
+    assert clean_body_text("<b>SMP/MTs Kelas VII</b>") == f"<b>{C1}{cap_end}smp/MTs {C1}Kelas {C1}VII</b>"
+
+def test_extract_page_number_hardening():
+    assert extract_page_number("vii") == "vii"
+    assert extract_page_number("Di sekolah dasar") == ""
+    assert extract_page_number("Jakarta, Desember 2023") == ""
+    assert extract_page_number("6 ILMU PENGETAHUAN SOSIAL") == "6"
+    assert extract_page_number("1. Pendahuluan", strict=True) == ""
+    assert extract_page_number("- 12 -", strict=True) == "12"
