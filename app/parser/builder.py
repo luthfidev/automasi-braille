@@ -2,8 +2,15 @@ import re
 import xml.etree.ElementTree as ET
 import logging
 from abc import ABC, abstractmethod
-from bs4 import BeautifulSoup
-from .cleaners import clean_heading_text, clean_body_text, get_raw_text, is_continuation
+from bs4 import BeautifulSoup, NavigableString
+from .cleaners import (
+    clean_heading_text,
+    clean_body_text,
+    get_raw_text,
+    is_continuation,
+    sanitize_xml_chars,
+    extract_page_number,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -21,60 +28,51 @@ class PageProcessor(BlockProcessor):
         return block.get('block_type') in ['PageFooter', 'PageHeader']
     
     def process(self, block: dict, parent_node, builder_context: 'XHTMLBuilder'):
-        html_content = block.get('html', '')
-        raw_text = get_raw_text(html_content).strip()
-        
-        pattern = r'^([ivxlcdm]+|\d+)\b|\b([ivxlcdm]+|\d+)$'
-        match = re.search(pattern, raw_text, re.IGNORECASE)
-        
-        if match:
-            page_num = match.group(1) or match.group(2)
+        raw_text = get_raw_text(block.get('html', '')).strip()
+        page_num = extract_page_number(raw_text)
+        if page_num:
             builder_context.current_page_number = page_num
-            pn_lower = page_num.lower()
-            is_roman = pn_lower.isalpha() and all(c in 'ivxlcdm' for c in pn_lower)
-            
-            if is_roman:
-                parent_node.set("class", "page frontmatter")
-            else:
-                parent_node.set("class", "page mainmatter")
 
 class ListProcessor(BlockProcessor):
     def can_process(self, block: dict, context: 'XHTMLBuilder') -> bool:
         return block.get('block_type') == 'ListGroup'
     
     def process(self, block: dict, parent_node, builder_context: 'XHTMLBuilder'):
-        from bs4 import BeautifulSoup
-        
         children = block.get('children') or []
         for child in children:
             if child.get('block_type') == 'ListItem':
                 li_html = child.get('html', '')
                 li_text = get_raw_text(li_html)
+                if not li_text:
+                    continue
+
+                if is_continuation(li_text) and builder_context.last_list_node is not None:
+                    active_lis = builder_context.last_list_node.findall("./li")
+                    if active_lis:
+                        target_li = active_lis[-1]
+                        prev_text = "".join(target_li.itertext()).strip()
+                        is_list_conjunction = bool(re.search(r';\s*(dan|serta|atau)$', prev_text, re.IGNORECASE))
+                        if prev_text and prev_text[-1] not in (';', '.', '?', '!', ':') and not is_list_conjunction:
+                            clean_append = clean_body_text(li_html)
+                            try:
+                                temp = ET.fromstring(f"<root>{clean_append}</root>")
+                                last_child = list(target_li)
+                                if last_child:
+                                    last_child[-1].tail = (last_child[-1].tail or "") + " " + (temp.text or "")
+                                else:
+                                    target_li.text = (target_li.text or "") + " " + (temp.text or "")
+                                for sub in temp:
+                                    target_li.append(sub)
+                            except Exception:
+                                target_li.text = (target_li.text or "") + " " + li_text
+                            continue
                 
-                if is_continuation(li_text):
-                    all_lis = parent_node.findall(".//li")
-                    if all_lis:
-                        target_li = all_lis[-1]
-                        clean_append = clean_body_text(li_html)
-                        try:
-                            temp = ET.fromstring(f"<root>{clean_append}</root>")
-                            last_child = list(target_li)
-                            if last_child:
-                                last_child[-1].tail = (last_child[-1].tail or "") + " " + (temp.text or "")
-                            else:
-                                target_li.text = (target_li.text or "") + " " + (temp.text or "")
-                            for sub in temp:
-                                target_li.append(sub)
-                        except Exception:
-                            target_li.text = (target_li.text or "") + " " + li_text
-                        continue
-                
-                if builder_context.last_list_node is None:
+                if builder_context.last_list_node is None or builder_context.last_list_node not in list(parent_node):
                     builder_context.last_list_node = ET.SubElement(parent_node, "ul")
                 
-                soup = BeautifulSoup(li_html, "html.parser")
+                soup = BeautifulSoup(sanitize_xml_chars(li_html), "html.parser")
                 contents_to_parse = soup.contents
-                if len(soup.contents) == 1 and soup.contents[0].name == 'li':
+                if len(soup.contents) == 1 and getattr(soup.contents[0], 'name', None) == 'li':
                     contents_to_parse = soup.contents[0].contents
                     
                 new_li = ET.SubElement(builder_context.last_list_node, "li")
@@ -82,11 +80,8 @@ class ListProcessor(BlockProcessor):
                     self._convert_soup_to_et(elem, new_li)
 
     def _convert_soup_to_et(self, soup_node, et_node):
-        from bs4 import NavigableString
-        import re
-        
         if isinstance(soup_node, NavigableString):
-            text = str(soup_node).replace('\n', ' ')
+            text = sanitize_xml_chars(str(soup_node)).replace('\n', ' ')
             text = re.sub(r'\s+', ' ', text)
             if text.strip() or text == ' ':
                 if len(et_node) == 0:
@@ -130,7 +125,6 @@ class TableProcessor(BlockProcessor):
     def process(self, block: dict, parent_node, builder_context: 'XHTMLBuilder'):
         builder_context.last_list_node = None
         
-        # Ekstrak semua blok tabel (bisa tunggal atau dalam group)
         tables = []
         if block.get('block_type') == 'TableGroup':
             for c in block.get('children') or []:
@@ -142,83 +136,61 @@ class TableProcessor(BlockProcessor):
             tables.append(block)
         
         for tbl in tables:
-            html_content = tbl.get('html', '')
+            html_content = sanitize_xml_chars(tbl.get('html', ''))
             soup = BeautifulSoup(html_content, "html.parser")
             rows = soup.find_all('tr')
             
-            # =========================================================
-            # FALLBACK PENYELAMAT: Jika AI Marker gagal membuat tag <tr>
-            # =========================================================
+            # Fallback jika Marker tidak membentuk <tr>
             if not rows and tbl.get('children'):
-                has_line = False
                 for child in tbl.get('children'):
                     if child.get('block_type') == 'Line':
-                        has_line = True
                         line_text = get_raw_text(child.get('html', ''))
                         if line_text.strip():
                             p_data = ET.SubElement(parent_node, "p")
-                            p_data.set("class", "tabel-linear")
-                            # Ubah spasi ganda menjadi titik koma
-                            p_data.text = line_text.replace('   ', '; ').replace('  ', '; ')
-                if has_line:
-                    continue # Jika fallback berhasil, lanjut ke tabel berikutnya
+                            p_data.text = line_text
+                continue
 
             if not rows:
                 continue
 
-            # =========================================================
-            # PARSING TABEL NORMAL
-            # =========================================================
-            if "TableOfContents" in str(tbl) or "—" in html_content or "..." in html_content:
-                try:
-                    for row in rows:
-                        row_text = row.get_text(separator=" ", strip=True)
-                        if row_text:
-                            p_tag = ET.SubElement(parent_node, "p")
-                            p_tag.text = row_text
-                    continue
-                except Exception:
-                    pass
+            # Bangun tabel semantik untuk _tables.scss
+            table_el = ET.SubElement(parent_node, "table")
+            thead_soup = soup.find('thead')
+            tbody_soup = soup.find('tbody')
 
-            try:
-                headers = []
-                thead = soup.find('thead')
-                if thead:
-                    headers = [th.get_text(separator=" ", strip=True) for th in thead.find_all(['th', 'td'])]
-                    tbody = soup.find('tbody')
-                    rows = tbody.find_all('tr') if tbody else [r for r in rows if r.parent != thead]
-                else:
-                    headers = [td.get_text(separator=" ", strip=True) for td in rows[0].find_all(['th', 'td'])]
-                    rows = rows[1:]
+            if thead_soup:
+                header_rows = thead_soup.find_all('tr')
+                body_rows = tbody_soup.find_all('tr') if tbody_soup else [r for r in rows if r.parent != thead_soup]
+            else:
+                header_rows = [rows[0]]
+                body_rows = rows[1:]
 
-                num_cols = len(headers)
-                
-                if builder_context.last_table_headers == headers:
-                    pass 
-                else:
-                    header_str = f"{num_cols} kolom: " + "; ".join(headers)
-                    p_header = ET.SubElement(parent_node, "p")
-                    p_header.set("class", "tabel-linear")
-                    p_header.text = header_str
+            if header_rows:
+                thead_el = ET.SubElement(table_el, "thead")
+                for r in header_rows:
+                    tr_el = ET.SubElement(thead_el, "tr")
+                    for cell in r.find_all(['th', 'td']):
+                        th_el = ET.SubElement(tr_el, "th")
+                        if cell.get('colspan') and str(cell.get('colspan')).isdigit():
+                            th_el.set("colspan", str(cell.get('colspan')))
+                        if cell.get('rowspan') and str(cell.get('rowspan')).isdigit():
+                            th_el.set("rowspan", str(cell.get('rowspan')))
+                        th_el.text = sanitize_xml_chars(cell.get_text(separator=" ", strip=True))
 
-                    p_line = ET.SubElement(parent_node, "p")
-                    p_line.set("class", "garis-tabel")
-                    p_line.text = ":" * 35
-                    builder_context.last_table_headers = headers
-
-                for row in rows:
-                    cells = [c.get_text(separator=" ", strip=True) for c in row.find_all(['th', 'td'])]
-                    if not cells: continue
-                    row_str = cells[0] + ":" if len(cells) > 0 else ""
-                    row_str += " " + "; ".join(cells[1:]) if len(cells) > 1 else ""
-
-                    p_data = ET.SubElement(parent_node, "p")
-                    p_data.set("class", "tabel-linear")
-                    p_data.text = row_str
-
-            except Exception:
-                fallback_node = ET.SubElement(parent_node, "p")
-                fallback_node.text = soup.get_text(separator=" | ", strip=True)
+            if body_rows:
+                tbody_el = ET.SubElement(table_el, "tbody")
+                for r in body_rows:
+                    cells = r.find_all(['th', 'td'])
+                    if not any(c.get_text(strip=True) for c in cells):
+                        continue
+                    tr_el = ET.SubElement(tbody_el, "tr")
+                    for cell in cells:
+                        td_el = ET.SubElement(tr_el, "td")
+                        if cell.get('colspan') and str(cell.get('colspan')).isdigit():
+                            td_el.set("colspan", str(cell.get('colspan')))
+                        if cell.get('rowspan') and str(cell.get('rowspan')).isdigit():
+                            td_el.set("rowspan", str(cell.get('rowspan')))
+                        td_el.text = sanitize_xml_chars(cell.get_text(separator=" ", strip=True))
 
 class HeaderProcessor(BlockProcessor):
     def can_process(self, block: dict, context: 'XHTMLBuilder') -> bool:
@@ -230,46 +202,43 @@ class HeaderProcessor(BlockProcessor):
         
         html_content = block.get('html', '')
         raw_text = get_raw_text(html_content).strip()
+        if not raw_text:
+            return
         
-        # =========================================================
-        # PENYARINGAN HEURISTIK (HEURISTIC FILTER) UNTUK HEADING
-        # =========================================================
         is_valid_heading = True
-        
-        # 1. Aturan Panjang Karakter: 
-        # Jika teks terlalu panjang (> 120 karakter), ini pasti paragraf yang salah dilabeli AI.
         if len(raw_text) > 120:
             is_valid_heading = False
-            
-        # 2. Aturan Tanda Baca Akhir: 
-        # Heading sejati jarang diakhiri titik (.) penuh, kecuali titik-titik leader (...).
-        # Berlaku jika teks cukup panjang (mencegah salah deteksi pada "A." atau "1.")
         if raw_text.endswith('.') and not raw_text.endswith('...') and len(raw_text) > 25:
+            is_valid_heading = False
+        if re.match(r'^\d{1,2}$', raw_text):
             is_valid_heading = False
 
         if is_valid_heading:
-            # Jika lolos sensor heuristik, cetak sebagai Heading (h1-h6)
             match = re.search(r'<h(\d)>', html_content, re.IGNORECASE)
             level = match.group(1) if match else '2'
+
+            if re.search(r'^(BAB|TEMA|BAGIAN)\s+[IVXLCDM\d]+\b|\bTEMA\s+[IVXLCDM\d]+\b', raw_text, re.IGNORECASE):
+                level = '2'
+            elif re.match(r'^[A-Z]\.\s+', raw_text):
+                level = '3'
             
             node = ET.SubElement(parent_node, f"h{level}")
             node.text = clean_heading_text(html_content)
         else:
-            # DOWNGRADE: Jika gagal validasi, jatuhkan pangkatnya menjadi paragraf biasa <p>
             builder_context.append_rich_text(parent_node, "p", html_content)
 
 class TextProcessor(BlockProcessor):
     def can_process(self, block: dict, context: 'XHTMLBuilder') -> bool:
-        return block.get('block_type') == 'Text'
+        return block.get('block_type') in ['Text', 'Blockquote', 'Footnote', 'Code', 'Equation']
     
     def process(self, block: dict, parent_node, builder_context: 'XHTMLBuilder'):
         html_content = block.get('html', '')
-        raw_text = get_raw_text(html_content)
+        raw_text = get_raw_text(html_content).strip()
+        if not raw_text:
+            return
         
-        if len(raw_text) > 40:
-            builder_context.last_list_node = None
-            builder_context.last_toc_node = None
-            
+        builder_context.last_list_node = None
+        builder_context.last_toc_node = None
         builder_context.append_rich_text(parent_node, "p", html_content)
 
 class PictureProcessor(BlockProcessor):
@@ -292,97 +261,102 @@ class PictureProcessor(BlockProcessor):
                     is_decorative = True
             
             if not is_decorative:
-                # CETAK LANGSUNG: Tidak ada lagi penundaan memori!
                 node = ET.SubElement(parent_node, "p")
                 node.set("class", "gambar")
                 node.text = "(Gambar/Ilustrasi)"
         elif b_type == 'Caption':
-            builder_context.append_rich_text(parent_node, "p", block.get('html', ''))
+            raw_text = get_raw_text(block.get('html', '')).strip()
+            if raw_text:
+                builder_context.append_rich_text(parent_node, "p", block.get('html', ''))
 
 class TOCProcessor(BlockProcessor):
     def can_process(self, block: dict, context: 'XHTMLBuilder') -> bool:
         b_type = block.get('block_type')
         text = get_raw_text(block.get('html', '')).strip()
 
+        # Masuk mode TOC pada blok TableOfContents atau heading DAFTAR ISI
         if b_type in ['TableOfContents', 'TOCItem']:
             context.is_in_toc_mode = True
             return True
 
+        if b_type == 'SectionHeader' and re.match(r'^daftar\s+isi$', text, re.IGNORECASE):
+            context.is_in_toc_mode = True
+            return True
+
         if context.is_in_toc_mode:
-            # SENSOR PINTAR: Jika mendeteksi awal BAB baru, matikan mode TOC!
-            if b_type == 'SectionHeader' and re.match(r'^(BAB|TEMA|BAGIAN)\s+[IVXLCDM\d]+', text, re.IGNORECASE):
+            # Keluar mode TOC saat bertemu heading baru di luar daftar isi
+            if b_type == 'SectionHeader' and not re.search(r'[—–\-]\s*(\d+|[ivxlcdm]+)\s*$', text, re.IGNORECASE):
                 context.is_in_toc_mode = False
+                context.last_toc_node = None
                 return False
-                
-            if re.search(r'(?:[\—\–\-\.]\s*)*(\d+)\s*$', text): return True 
-            if b_type in ['ListGroup', 'List', 'ListItem'] and len(text) < 150: return True
-            if b_type == 'SectionHeader' and len(text) < 100: return True
-            if b_type == 'Text' and len(text) > 80 and not re.search(r'\d+$', text):
-                context.is_in_toc_mode = False
-                return False
+
+            if re.search(r'(?:[—–\-]+|\.{2,})\s*(\d+|[ivxlcdm]+)(?=\s|$)', text, re.IGNORECASE):
+                return True
+
+            context.is_in_toc_mode = False
+            context.last_toc_node = None
+            return False
 
         return False
     
     def process(self, block: dict, parent_node, builder_context: 'XHTMLBuilder'):
         builder_context.last_list_node = None
+        b_type = block.get('block_type')
         html_content = block.get('html', '')
+        raw_text = get_raw_text(html_content).strip()
+
+        if b_type == 'SectionHeader' and re.match(r'^daftar\s+isi$', raw_text, re.IGNORECASE):
+            nav_node = ET.SubElement(parent_node, "nav", {"role": "doc-toc"})
+            h2_node = ET.SubElement(nav_node, "h2")
+            h2_node.text = clean_heading_text(html_content)
+            ul_node = ET.SubElement(nav_node, "ul")
+            builder_context.last_toc_node = ul_node
+            return
+
         if not html_content:
             for child in block.get('children') or []:
                 if child: builder_context.process_block(child, parent_node)
             return
 
-        soup = BeautifulSoup(html_content, "html.parser")
-        
-        if builder_context.last_toc_node is not None and builder_context.last_toc_node in list(parent_node):
+        if builder_context.last_toc_node is not None:
             ul_node = builder_context.last_toc_node
         else:
-            ul_node = ET.SubElement(parent_node, "ul")
-            ul_node.set("class", "toc-static")
+            nav_node = ET.SubElement(parent_node, "nav", {"role": "doc-toc"})
+            ul_node = ET.SubElement(nav_node, "ul")
             builder_context.last_toc_node = ul_node
 
-        if soup.find('table'):
-            for row in soup.find_all('tr'):
-                cells = [td.get_text(separator=" ", strip=True) for td in row.find_all(['td', 'th'])]
-                if cells: self._extract_toc_item(" ".join(cells), ul_node)
-        else:
-            blocks = soup.find_all(['p', 'div', 'li', 'h1', 'h2', 'h3'])
-            if blocks:
-                for b in blocks:
-                    text = b.get_text(separator=" ", strip=True)
-                    if text: self._extract_toc_item(text, ul_node)
-            else:
-                text = soup.get_text(separator=" ", strip=True)
-                if text: self._extract_toc_item(text, ul_node)
+        # Pecah entri TOC yang digabung dalam satu paragraf oleh Marker
+        entries = re.findall(
+            r'(.+?)\s*(?:[—–\-]+|\.{2,})\s*(\d+|[ivxlcdm]+)(?=\s|$)',
+            raw_text,
+            flags=re.IGNORECASE,
+        )
 
-    def _extract_toc_item(self, text, ul_node):
-        import re
-        match = re.search(r'^(.*?)\s*(?:[\—\–\-\.]\s*)*(\d+)\s*$', text)
-        li_node = ET.SubElement(ul_node, "li")
-        
-        if match:
-            span_title = ET.SubElement(li_node, "span")
-            span_title.set("class", "toc-title")
-            span_title.text = match.group(1).strip()
-            
-            span_print_page = ET.SubElement(li_node, "span")
-            span_print_page.set("class", "toc-print-page")
-            span_print_page.text = match.group(2).strip()
+        if entries:
+            for title_part, page_part in entries:
+                clean_title = title_part.strip()
+                clean_page = page_part.strip()
+                if not clean_title or not clean_page:
+                    continue
+                li_node = ET.SubElement(ul_node, "li")
+                a_node = ET.SubElement(li_node, "a")
+                safe_id = re.sub(r'[^a-zA-Z0-9_-]', '', clean_page)
+                a_node.set("href", f"#p_{safe_id}")
 
-            # Link dinamis agar Dotify menghitung Halaman Braille
-            a_braille_page = ET.SubElement(li_node, "a")
-            a_braille_page.set("href", f"#p_{match.group(2).strip()}")
-            a_braille_page.set("class", "toc-braille-page")
-            a_braille_page.text = ""
-        else:
-            li_node.text = text
-
+                is_roman = clean_page.lower().isalpha() and all(c in 'ivxlcdm' for c in clean_page.lower())
+                if is_roman:
+                    a_node.set("class", "toc-roman")
+                a_node.text = clean_title
+        elif raw_text:
+            li_node = ET.SubElement(ul_node, "li")
+            li_node.text = raw_text
 
 class XHTMLBuilder:
     def __init__(self):
         self.last_list_node = None
         self.last_toc_node = None
         self.last_table_headers = None
-        self.is_in_toc_mode = False 
+        self.is_in_toc_mode = False
         self.current_page_number = "1"
         
         self.strategies: list[BlockProcessor] = [
@@ -397,6 +371,8 @@ class XHTMLBuilder:
 
     def append_rich_text(self, parent_node, tag_name: str, html_str: str):
         clean_html = clean_body_text(html_str)
+        if not clean_html:
+            return None
         try:
             temp_xml = f"<root>{clean_html}</root>"
             temp_node = ET.fromstring(temp_xml)
@@ -405,8 +381,11 @@ class XHTMLBuilder:
             for child in temp_node: new_node.append(child)
             return new_node
         except Exception:
+            raw = get_raw_text(html_str)
+            if not raw:
+                return None
             node = ET.SubElement(parent_node, tag_name)
-            node.text = get_raw_text(html_str)
+            node.text = raw
             return node
 
     def process_block(self, block: dict, parent_node):

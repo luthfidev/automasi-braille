@@ -1,0 +1,241 @@
+@charset "UTF-8";
+@namespace epub "http://www.idpf.org/2007/ops";
+
+@import "http://www.daisy.org/pipeline/modules/braille/html-to-pef/_tables.scss";
+
+@text-transform id-braille {
+    system: liblouis;
+    table: url('id-g1.utb');
+}
+
+@media embossed {
+    body {
+        text-transform: id-braille;
+        display: block;
+        line-height: 1;
+        hyphens: none;
+    }
+
+    p {
+        text-indent: 2;
+        display: block;
+    }
+
+    h1, h2, h3, h4, h5, h6 {
+        display: block;
+        text-align: center;
+        page-break-after: avoid;
+    }
+
+    h1 {
+        page-break-before: always;
+    }
+
+    /* Penanda halaman referensi (W3C/DAISY) */
+    
+    [role="doc-pagebreak"],
+    [epub|type~="pagebreak"] {
+        display: none;
+        string-set: print-page attr(aria-label);
+    }
+
+    /* Garis pemisah halaman cetak di dalam halaman Braille */
+    div.print-page-end[data-page] {
+        display: block;
+        text-indent: 0;
+        text-align: right;
+        page-break-after: avoid;
+        margin-top: 0;
+        margin-bottom: 1;
+    }
+
+    div.print-page-end[data-page]::before {
+        content: leader('⠤') attr(data-page);
+    }
+
+    /* Sembunyikan garis pemisah jika jatuh di baris pertama halaman baru */
+    div.print-page-end:top-of-page {
+        display: none;
+    }
+
+    /* List dan sub-list */
+
+    ul, ol {
+        list-style-type: none;
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+
+    li {
+        display: block;
+        margin-left: 2;
+        text-indent: -2;
+        margin-top: 0;
+    }
+
+    li li {
+        margin-top: 0;
+        margin-left: 2;
+        text-indent: 0;
+    }
+
+    li ul, li ol {
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+
+    /* Tabel adaptif (_tables.scss) */
+    table {
+        @include table-optimal(
+            "(+ (* 100 $forced-break-count) (* .75 $total-height))",
+            "$total-height"
+        );
+
+        /* Tabel ringkas -> format matriks */
+        &%layout1 {
+            @include table-matrix($transpose: false);
+        }
+
+        /* Tabel lebar -> format linear berlabel header */
+        &%layout2 {
+            @include table-nested-list(
+                $header-suffix: ": ",
+                $blank-cell-text: "-"
+            ) {
+                %outer-list-item {
+                    display: block;
+                    margin-left: 0;
+                    text-indent: 2;
+                }
+                %inner-list-item {
+                    display: inline;
+                    &::after {
+                        content: "; ";
+                    }
+                }
+            }
+        }
+    }
+
+    /* Daftar isi dinamis (nav[role="doc-toc"]) */
+
+    nav[role="doc-toc"] {
+        display: block;
+    }
+
+    nav[role="doc-toc"] > h2 {
+        display: block;
+        text-align: center;
+        margin-top: 1;
+        margin-bottom: 1;
+    }
+
+    nav[role="doc-toc"] ul {
+        display: block;
+        list-style-type: none;
+        margin-left: 0;
+    }
+
+    nav[role="doc-toc"] li {
+        margin-left: 0;
+        text-indent: 0;
+    }
+
+    nav[role="doc-toc"] li > a {
+        display: block;
+        margin-left: 2;
+        text-indent: -2;
+    }
+
+    /* Halaman referensi + 2 sel kosong (\00A0\00A0) + halaman Braille Arab */
+    nav[role="doc-toc"] li > a::after {
+        content: ' ' leader('⠄') ' ' target-string(attr(href), print-page) "\00A0\00A0" target-counter(attr(href), page);
+    }
+
+    /* Target frontmatter memakai Romawi kecil */
+    nav[role="doc-toc"] li > a.toc-roman::after {
+        content: ' ' leader('⠄') ' ' target-string(attr(href), print-page) "\00A0\00A0" target-counter(attr(href), page, lower-roman);
+    }
+
+    /* Gaya teks dan pelindung nonumsign */
+    span.nonum::before {
+        content: '⠰';
+    }
+
+    /* Halaman dan margin (39x27) */
+
+    section.frontmatter {
+        page: frontmatter;
+    }
+
+    section.mainmatter {
+        page: mainmatter;
+        counter-set: page 1;
+    }
+
+    @page {
+        size: 39 27;
+        margin-top: 1;
+        margin-bottom: 1;
+
+        @top-right {
+            text-transform: id-braille;
+            display: block;
+            text-align: right;
+        }
+
+        @bottom-right {
+            text-transform: id-braille;
+            display: block;
+            text-align: right;
+        }
+    }
+
+    /* Frontmatter (Romawi) */
+
+    @page frontmatter:right {
+        margin-left: 4;
+        @top-right {
+            content: counter(page, lower-roman);
+        }
+        @bottom-right {
+            content: string(print-page);
+        }
+    }
+
+    @page frontmatter:left {
+        margin-right: 4;
+        @top-right {
+            content: counter(page, lower-roman) "    ";
+            white-space: pre-wrap;
+        }
+        @bottom-right {
+            content: string(print-page) "    ";
+            white-space: pre-wrap;
+        }
+    }
+
+    /* Mainmatter (Arab) */
+    
+    @page mainmatter:right {
+        margin-left: 4;
+        @top-right {
+            content: counter(page, decimal);
+        }
+        @bottom-right {
+            content: string(print-page);
+        }
+    }
+
+    @page mainmatter:left {
+        margin-right: 4;
+        @top-right {
+            content: counter(page, decimal) "    ";
+            white-space: pre-wrap;
+        }
+        @bottom-right {
+            content: string(print-page) "    ";
+            white-space: pre-wrap;
+        }
+    }
+}
