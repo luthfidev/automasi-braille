@@ -3,7 +3,7 @@ import re
 import xml.etree.ElementTree as ET
 from xml.dom import minidom
 from .builder import XHTMLBuilder
-from .cleaners import get_raw_text, extract_page_number
+from .cleaners import get_raw_text, extract_page_number, is_valid_roman_page
 
 CAPTION_PREFIXES = ('gambar ', 'tabel ', 'sumber:', 'sumber :', 'ilustrasi ', 'grafik ')
 
@@ -23,52 +23,54 @@ def find_first_leaf_block(node):
     return None
 
 def reorder_page_blocks(blocks):
-    media_blocks = []
-    captions = []
-    normal_blocks = []
+    valid_blocks = [b for b in blocks if b]
+    media_indices = []
+    caption_indices = []
 
-    for b in blocks:
-        if not b: continue
+    for idx, b in enumerate(valid_blocks):
         b_type = b.get('block_type')
         raw_text = get_raw_text(b.get('html', '')).strip().lower()
-
         is_caption = (b_type == 'Caption') or (b_type == 'Text' and raw_text.startswith(CAPTION_PREFIXES))
-
         if is_caption:
-            captions.append(b)
-        elif b_type in ['Picture', 'Figure', 'PictureGroup', 'Table', 'TableGroup']:
-            media_blocks.append(b)
-        else:
-            normal_blocks.append(b)
+            caption_indices.append(idx)
+        elif b_type in ('Picture', 'Figure', 'PictureGroup', 'Table', 'TableGroup'):
+            media_indices.append(idx)
 
-    if not media_blocks:
-        normal_blocks.extend(captions)
-        captions = []
+    if not media_indices or not caption_indices:
+        return valid_blocks
 
     def get_y(block):
-        return block.get('bbox')[1] if block.get('bbox') and len(block.get('bbox')) >= 2 else 0
+        bbox = block.get('bbox')
+        return bbox[1] if bbox and len(bbox) >= 2 else 0
 
-    cluster_map = {id(m): [m] for m in media_blocks}
-    for cap in captions:
-        cap_y = get_y(cap)
-        closest_media = min(media_blocks, key=lambda m: abs(get_y(m) - cap_y))
-        cluster_map[id(closest_media)].append(cap)
+    def get_center(block):
+        bbox = block.get('bbox')
+        if bbox and len(bbox) >= 4:
+            return ((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
+        return (0, get_y(block))
 
-    page_entities = []
-    for b in normal_blocks:
-        page_entities.append({'y': get_y(b), 'blocks': [b]})
+    attached_captions = {m_idx: [] for m_idx in media_indices}
+    caption_set = set(caption_indices)
 
-    for m in media_blocks:
-        cluster_blocks = cluster_map[id(m)]
-        sorted_cluster = sorted(cluster_blocks, key=get_y)
-        cluster_y = get_y(sorted_cluster[0])
-        page_entities.append({'y': cluster_y, 'blocks': sorted_cluster})
-
-    page_entities = sorted(page_entities, key=lambda e: e['y'])
+    for c_idx in caption_indices:
+        cx, cy = get_center(valid_blocks[c_idx])
+        closest_m = min(
+            media_indices,
+            key=lambda m_idx: (get_center(valid_blocks[m_idx])[0] - cx) ** 2
+            + (get_center(valid_blocks[m_idx])[1] - cy) ** 2,
+        )
+        attached_captions[closest_m].append(valid_blocks[c_idx])
 
     final_blocks = []
-    for entity in page_entities:
-        final_blocks.extend(entity['blocks'])
+    for idx, b in enumerate(valid_blocks):
+        if idx in caption_set:
+            continue
+        if idx in attached_captions:
+            cluster = [b] + attached_captions[idx]
+            cluster.sort(key=get_y)
+            final_blocks.extend(cluster)
+        else:
+            final_blocks.append(b)
 
     return final_blocks
 
@@ -126,11 +128,12 @@ def convert_json_to_xhtml(json_path, output_path):
                 continue
 
             if (b_type in ['PageFooter', 'PageHeader'] or in_footer_zone or in_header_zone) and not is_caption_text:
-                candidate_pn = extract_page_number(raw_text)
+                is_header_footer = b_type in ['PageFooter', 'PageHeader']
+                candidate_pn = extract_page_number(raw_text, strict=not is_header_footer)
                 if candidate_pn:
                     page_num = candidate_pn
                     continue
-                elif b_type in ['PageFooter', 'PageHeader']:
+                elif is_header_footer:
                     continue
 
             if b_type in ['SectionHeader', 'Text']:
@@ -153,15 +156,15 @@ def convert_json_to_xhtml(json_path, output_path):
                 p_info["page_num"] = str(int(next_pn) - 1)
 
     # Tentukan section frontmatter/mainmatter per halaman
-    running_section = "frontmatter"
+    has_roman_pages = any(is_valid_roman_page(p["page_num"]) for p in parsed_pages)
+    running_section = "frontmatter" if has_roman_pages else "mainmatter"
     for p_info in parsed_pages:
         pn = p_info["page_num"]
-        if pn:
-            pn_lower = pn.lower()
-            is_roman = pn_lower.isalpha() and all(c in 'ivxlcdm' for c in pn_lower)
-            running_section = "frontmatter" if is_roman else "mainmatter"
-        elif p_info["force_mainmatter"]:
-            running_section = "mainmatter"
+        if running_section == "frontmatter":
+            if pn and not is_valid_roman_page(pn):
+                running_section = "mainmatter"
+            elif p_info["force_mainmatter"]:
+                running_section = "mainmatter"
         p_info["section"] = running_section
 
     # Render XHTML dengan marker pagebreak

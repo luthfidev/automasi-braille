@@ -29,8 +29,8 @@ class Settings:
     BRAILLE_BINDING_MARGIN: int = 4
 
     # Token intervensi parser ke id-g1.utb
-    CAP_PASSAGE_START_TOKEN: str = "^"
-    CAP_PASSAGE_END_TOKEN: str = "~"
+    CAP_PASSAGE_START_TOKEN: str = "\ue003"
+    CAP_PASSAGE_END_TOKEN: str = "\ue004"
     CURSIVE_SINGLE_TOKEN: str = "\ue001"  # Titik 4-6 (⠨)
     CURSIVE_DOUBLE_TOKEN: str = "\ue002"  # Titik 4-6, 4-6 (⠨⠨)
 

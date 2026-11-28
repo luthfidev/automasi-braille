@@ -12,14 +12,18 @@ def sanitize_xml_chars(text: str) -> str:
         return ""
     return re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f\ufffd\ufffe\uffff]', '', text)
 
-def extract_page_number(raw_text: str) -> str:
-    """
-    Ekstrak nomor halaman dari running header/footer.
-    Prioritas:
-    1. Teks murni angka Arab atau angka Romawi.
-    2. Angka Arab di awal atau akhir string (mencegah salah tangkap 'VII' pada 'KELAS VII').
-    3. Angka Romawi di awal atau akhir string yang tidak didahului kata 'KELAS/TEMA/BAB/BAGIAN/JILID'.
-    """
+ROMAN_PAGE_RE = re.compile(
+    r'^(?=[ivxlc]+$)(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$',
+    re.IGNORECASE,
+)
+
+def is_valid_roman_page(value: str) -> bool:
+    return bool(value and ROMAN_PAGE_RE.match(value.strip()))
+
+def _is_valid_arabic_page(value: str) -> bool:
+    return value.isdigit() and 1 <= int(value) <= 1500
+
+def extract_page_number(raw_text: str, strict: bool = False) -> str:
     if not raw_text:
         return ""
     text = raw_text.strip()
@@ -30,29 +34,38 @@ def extract_page_number(raw_text: str) -> str:
     if lower_text.startswith(('gambar ', 'tabel ', 'sumber:', 'sumber :', 'ilustrasi ', 'grafik ')):
         return ""
 
-    # Cek format murni angka atau Romawi
-    exact = re.match(r'^(\d+|[ivxlcdm]+)$', text, re.IGNORECASE)
-    if exact:
-        return exact.group(1)
+    standalone = re.match(
+        r'^[-–—\s]*(?:hal(?:aman)?\.?\s*)?(\d{1,4}|[ivxlc]+)[-–—\s]*$',
+        text,
+        re.IGNORECASE,
+    )
+    if standalone:
+        val = standalone.group(1)
+        if _is_valid_arabic_page(val) or is_valid_roman_page(val):
+            return val
 
-    # Prioritaskan angka Arab di awal/akhir baris
-    arabic_start = re.match(r'^(\d+)\b', text)
-    if arabic_start:
+    if strict:
+        return ""
+
+    arabic_start = re.match(r'^(\d{1,4})\b', text)
+    if arabic_start and _is_valid_arabic_page(arabic_start.group(1)):
         return arabic_start.group(1)
 
-    arabic_end = re.search(r'\b(\d+)$', text)
-    if arabic_end:
-        # Abaikan angka tahun dalam kurung
+    arabic_end = re.search(r'\b(\d{1,4})$', text)
+    if arabic_end and _is_valid_arabic_page(arabic_end.group(1)):
         if not re.search(r'\(\d{4}\)\s*$', text):
             return arabic_end.group(1)
 
-    # Fallback Romawi di luar konteks kelas/bab/tema/jilid
-    roman_start = re.match(r'^([ivxlcdm]+)\b', text, re.IGNORECASE)
-    if roman_start:
+    roman_start = re.match(r'^([ivxlc]+)\b', text, re.IGNORECASE)
+    if roman_start and is_valid_roman_page(roman_start.group(1)):
         return roman_start.group(1)
 
-    roman_end = re.search(r'(?<!\bkelas\s)(?<!\btema\s)(?<!\bbab\s)(?<!\bbagian\s)(?<!\bjilid\s)\b([ivxlcdm]+)$', text, re.IGNORECASE)
-    if roman_end:
+    roman_end = re.search(
+        r'(?<!\bkelas\s)(?<!\btema\s)(?<!\bbab\s)(?<!\bbagian\s)(?<!\bjilid\s)\b([ivxlc]+)$',
+        text,
+        re.IGNORECASE,
+    )
+    if roman_end and is_valid_roman_page(roman_end.group(1)):
         return roman_end.group(1)
 
     return ""
@@ -62,10 +75,7 @@ MIXED_SLASH_CAPS_PATTERN = re.compile(
 )
 
 def fix_mixed_slash_caps(text: str) -> str:
-    """
-    Workaround bug begcapsword Liblouis 3.39.0 pada pola KAPITAL/Campuran (mis. SMP/MTs, UU/Perpu).
-    Mengubah segmen kapital penuh sebelum '/' menjadi token ~ + huruf kecil agar tercetak ⠠⠠...⠌...
-    """
+    """Workaround bug begcapsword Liblouis 3.39.0 pada pola KAPITAL/Campuran (mis. SMP/MTs, UU/Perpu)."""
     return MIXED_SLASH_CAPS_PATTERN.sub(
         lambda m: settings.CAP_PASSAGE_END_TOKEN + m.group(1).lower(),
         text,
@@ -78,8 +88,8 @@ def apply_braille_capitalization(text):
         phrase = match.group(0)
         words = phrase.split(' ')
         if len(words) >= 3:
-            words[0] = "^" + words[0]
-            words[-1] = "~" + words[-1]
+            words[0] = settings.CAP_PASSAGE_START_TOKEN + words[0]
+            words[-1] = settings.CAP_PASSAGE_END_TOKEN + words[-1]
             return " ".join(words).lower()
         return phrase
 
