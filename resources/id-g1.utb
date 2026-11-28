@@ -10,13 +10,11 @@
 
 # Tabel Braille Bahasa Indonesia (Tingkat 1)
 # Standar: Keputusan Menteri Pendidikan Nasional No. 53/U/2000
-# ---------------------------------------------------------
 
-### =========================================================
-### 1. DEFINISI KARAKTER DASAR
-### =========================================================
+# Karakter dasar
+
 space \s 0
-space \x000d 0 # Abaikan Carriage Return (\r dari Windows)
+space \x000d 0 # Abaikan CR (\r)
 
 # Huruf Kecil & Huruf Besar (a-z)
 lowercase a 1 
@@ -95,12 +93,12 @@ digit 0 245
 litdigit 0 245
 
 # Semua Tanda Baca
-punctuation . 256     # Titik biasa di akhir kalimat
-punctuation , 2       # Koma biasa
-punctuation ; 23      # Titik koma
-punctuation : 25      # Titik dua biasa
-punctuation ? 236     # Tanda tanya
-punctuation ! 235     # Tanda seru
+punctuation . 256
+punctuation , 2
+punctuation ; 23
+punctuation : 25
+punctuation ? 236
+punctuation ! 235
 
 # Tanda kurung
 punctuation ( 2356
@@ -141,16 +139,22 @@ noback always \x2026 3-3-3
 punctuation * 35-35
 punctuation | 123456
 
-# Simbol Khusus
+# Simbol khusus dan verbalisasi satuan non-matematika
 sign > 345            # Tanda sajak
 sign \x00b1 26-35     # Tanda lebih kurang ±
-sign % 1234-15-1235-234-15-1345  # Dieja menjadi "persen"
+sign % 0-1234-15-1235-234-15-1345  # Dieja " persen" (spasi depan agar tidak menempel angka)
+sign \x00b0 0-145-15-1235-1-245-1-2345-0   # ° -> " derajat " (spasi depan memutus mode angka)
+always \x00b0. 0-145-15-1235-1-245-1-2345-256
+always \x00b0, 0-145-15-1235-1-245-1-2345-2
+always \x00b0; 0-145-15-1235-1-245-1-2345-23
+always \x00b0) 0-145-15-1235-1-245-1-2345-2356
+sign \x00b2 0-13-136-1-145-1235-1-2345     # ² -> " kuadrat"
+sign \x00b3 0-13-136-12-24-13              # ³ -> " kubik"
 punctuation & 12346   # Simbol Dan (&)
 sign @ 4-1            # Simbol At (@)
 
-### =========================================================
-### 2. INDIKATOR ANGKA, DESIMAL, RIBUAN, & BATAS MODUS
-### =========================================================
+# Indikator angka dan batas modus
+
 numsign 3456          # Indikator Angka
 decpoint , 46         # Koma desimal (awas) -> Titik 4-6 (Braille)
 midnum . 2            # Titik ribuan (awas) -> Titik 2 (Braille)
@@ -158,23 +162,19 @@ midnum . 2            # Titik ribuan (awas) -> Titik 2 (Braille)
 numericmodechars .,:  # Menjaga koma, titik desimal, dan jam agar tidak memutus angka
 midendnumericmodechars -/ # Menjaga tanggal dan pecahan agar tidak memutus angka
 
-### =========================================================
-### 3. INDIKATOR KAPITALISASI EBI
-### =========================================================
+# Indikator kapitalisasi (EBI C.14)
+
 capsletter 6          # Huruf Kapital Tunggal
 begcapsword 6-6       # Kata Kapital (Awal)
-begcaps 6-6-6         # Kalimat Kapital (3 kata atau lebih)
-endcaps 6-6           # Penutup Kalimat Kapital (Di akhir kata terakhir)
+# begcaps/endcaps dinonaktifkan: posisi endcaps bertentangan dengan EBI C.14.d
+# dan memicu ⠠⠠⠠ pada pola SMP/MTs; kapital >= 3 kata ditangani token parser
 
-### =========================================================
-### 4. INDIKATOR CETAK MIRING / KURSIF EBI (EMPHCLASS)
-### =========================================================
-emphclass italic
-emphletter italic 46
-begemphword italic 46
-lenemphphrase italic 4
-begemphphrase italic 46-46
-endemphphrase italic before 46 # Penutup cetak miring sebelum kata terakhir
+# Token intervensi parser
 
+# Kapital kalimat >= 3 kata (EBI C.14.d)
 always ^ 6-6-6
 always ~ 6-6
+
+# Kursif: 1-3 kata (46), >= 4 kata (46-46 ... 46) (EBI C.15)
+always \xe001 46
+always \xe002 46-46

@@ -1,6 +1,6 @@
 # Liblouis YAML test for Indonesian Grade 1 (EBI) - Symmetrical Tests
 display: unicode.dis
-table: id-g1.utb
+table: ../resources/id-g1.utb
 
 flags: {testmode: bothDirections}
 tests:

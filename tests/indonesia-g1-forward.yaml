@@ -1,17 +1,24 @@
 # Liblouis YAML test for Indonesian Grade 1 (EBI) - Forward Only Tests
 display: unicode.dis
-table: id-g1.utb
+table: ../resources/id-g1.utb
 
 flags: {testmode: forward}
 tests:
   - ["Sekarang", "⠠⠎⠑⠅⠁⠗⠁⠝⠛"]
   - ["ASUS LENOVO", "⠠⠠⠁⠎⠥⠎⠀⠠⠠⠇⠑⠝⠕⠧⠕"]
   - ["MATA LAHIR GELAP", "⠠⠠⠍⠁⠞⠁⠀⠠⠠⠇⠁⠓⠊⠗⠀⠠⠠⠛⠑⠇⠁⠏"]
+  - ["^mata lahir ~gelap", "⠠⠠⠠⠍⠁⠞⠁⠀⠇⠁⠓⠊⠗⠀⠠⠠⠛⠑⠇⠁⠏"]
+  - ["\ue001Project \ue001Based \ue001Learning", "⠨⠠⠏⠗⠕⠚⠑⠉⠞⠀⠨⠠⠃⠁⠎⠑⠙⠀⠨⠠⠇⠑⠁⠗⠝⠊⠝⠛"]
+  - ["\ue002Meski mata lahir \ue001gelap", "⠨⠨⠠⠍⠑⠎⠅⠊⠀⠍⠁⠞⠁⠀⠇⠁⠓⠊⠗⠀⠨⠛⠑⠇⠁⠏"]
   - ["10.120.045", "⠼⠁⠚⠂⠁⠃⠚⠂⠚⠙⠑"]
   - ["0,75", "⠼⠚⠨⠛⠑"]
   - ["Rp1.250,50", "⠠⠗⠏⠼⠁⠂⠃⠑⠚⠨⠑⠚"]
   - ["17-08-1945", "⠼⠁⠛⠤⠚⠓⠤⠁⠊⠙⠑"]
   - ["08:15", "⠼⠚⠓⠒⠁⠑"]
-  - ["100%", "⠼⠁⠚⠚⠏⠑⠗⠎⠑⠝"]
+  - ["100%", "⠼⠁⠚⠚⠀⠏⠑⠗⠎⠑⠝"]
+  - ["11°LS", "⠼⠁⠁⠀⠙⠑⠗⠁⠚⠁⠞⠀⠠⠠⠇⠎"]
+  - ["10m²", "⠼⠁⠚⠍⠀⠅⠥⠁⠙⠗⠁⠞"]
+  - ["5m³", "⠼⠑⠍⠀⠅⠥⠃⠊⠅"]
   - ["suhu ± 30", "⠎⠥⠓⠥⠀⠢⠔⠀⠼⠉⠚"]
   - ["Sajak > bait", "⠠⠎⠁⠚⠁⠅⠀⠜⠀⠃⠁⠊⠞"]
+  - ["~smp/MTs Kelas VII", "⠠⠠⠎⠍⠏⠌⠠⠍⠠⠞⠎⠀⠠⠅⠑⠇⠁⠎⠀⠠⠠⠧⠊⠊"]
