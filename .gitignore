@@ -10,9 +10,5 @@ ENV/
 Thumbs.db
 
 data/
-workdir/*
-!workdir/.gitkeep
-
+celerybeat-schedule*
 .env
-
-~/.cache/marker/
