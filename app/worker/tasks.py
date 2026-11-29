@@ -9,6 +9,7 @@ import time
 from app.core.celery_app import celery_app
 from app.core.config import settings
 from app.core.gc_cleaner import run_garbage_collection
+from app.core.layout_generator import LayoutConfig, render_layout_scss
 from app.parser.json_to_xhtml import convert_json_to_xhtml
 from app.qc.pef_auditor import run_pef_audit_bundle
 
@@ -64,7 +65,13 @@ def run_marker_task(self, pdf_path: str, work_dir: str) -> str:
         raise Exception(f"Kegagalan ekstraksi AI Marker: {e.stderr}")
 
 @celery_app.task(bind=True, name='app.worker.tasks.process_dom_and_daisy_task')
-def process_dom_and_daisy_task(self, json_path: str, work_dir: str, task_id: str) -> str:
+def process_dom_and_daisy_task(
+    self,
+    json_path: str,
+    work_dir: str,
+    task_id: str,
+    layout_config: dict | None = None,
+) -> str:
     """Konversi JSON ke XHTML dan render Braille melalui DAISY Pipeline 2 REST API."""
     logger.info(f"Memulai konversi XHTML & DAISY: {json_path}")
 
@@ -72,11 +79,16 @@ def process_dom_and_daisy_task(self, json_path: str, work_dir: str, task_id: str
     convert_json_to_xhtml(json_path, xhtml_path)
     logger.info(f"XHTML berhasil dibuat: {xhtml_path}")
 
+    cfg = LayoutConfig.from_dict(layout_config)
+    dynamic_scss_path = os.path.join(work_dir, "layout.scss")
+    with open(dynamic_scss_path, "w", encoding="utf-8") as sf:
+        sf.write(render_layout_scss(cfg))
+
     # Kemas payload ZIP agar tidak bergantung pada path localfs DAISY
     zip_path = os.path.join(work_dir, f"{task_id}.zip")
     with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
         zipf.write(xhtml_path, arcname="source.xhtml")
-        zipf.write(settings.GLOBAL_SCSS_PATH, arcname="layout.scss")
+        zipf.write(dynamic_scss_path, arcname="layout.scss")
         zipf.write(settings.CUSTOM_TABLE_PATH, arcname="id-g1.utb")
 
     logger.info("Mengirim payload ZIP ke DAISY Pipeline REST API...")
@@ -89,7 +101,7 @@ def process_dom_and_daisy_task(self, json_path: str, work_dir: str, task_id: str
         </input>
         <option name="stylesheet">layout.scss</option>
         <option name="braille-code"></option>
-        <option name="duplex">true</option>
+        <option name="duplex">{str(cfg.duplex).lower()}</option>
         <option name="allow-text-overflow-trimming">true</option>
         <option name="output-file-format">(-daisy-file-extension: \\.brf)</option>
         <option name="include-pef">true</option>
@@ -132,12 +144,22 @@ def process_dom_and_daisy_task(self, json_path: str, work_dir: str, task_id: str
             with zipfile.ZipFile(temp_zip_path, 'r') as zip_ref:
                 zip_ref.extractall(outputs_dir)
 
+            with open(os.path.join(outputs_dir, "layout_config.json"), "w", encoding="utf-8") as lf:
+                json.dump(cfg.to_dict(), lf, indent=2)
+
             pef_files = glob.glob(os.path.join(outputs_dir, "**", "*.pef"), recursive=True)
 
             # Audit struktural PEF (read-only)
             if pef_files:
                 try:
-                    audit_bundle = run_pef_audit_bundle(pef_files[0], output_dir=outputs_dir)
+                    audit_bundle = run_pef_audit_bundle(
+                        pef_files[0],
+                        output_dir=outputs_dir,
+                        expected_cols=cfg.cols,
+                        expected_rows=cfg.rows,
+                        binding_margin=cfg.binding_margin,
+                        duplex=cfg.duplex,
+                    )
                     logger.info(
                         f"[QC] Audit PEF selesai (status={audit_bundle['report']['status']}): "
                         f"{audit_bundle['report_path']}"

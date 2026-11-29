@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Status Job &amp; Audit QC - Automasi Braille V2</title>
+    <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+    <div class="container">
+        <div class="top-nav">
+            <a href="/">&larr; Upload Dokumen Baru</a>
+            <span id="navTaskLabel"></span>
+        </div>
+
+        <div class="card">
+            <h1>Status Pemrosesan &amp; Audit QC</h1>
+            <p><strong>Task ID:</strong> <span id="taskIdDisplay">-</span></p>
+            <div id="layoutConfigPills" class="config-pills hidden"></div>
+            <div id="statusBox" class="status-box">Memuat status tugas...</div>
+
+            <div id="downloadSection" class="action-bar hidden">
+                <a id="downloadPefBtn" class="btn-link btn-success hidden" href="#" download>Unduh PEF</a>
+                <a id="downloadBrfBtn" class="btn-link btn-success hidden" href="#" download>Unduh BRF</a>
+                <a id="previewBtn" class="btn-link btn-dark" href="#" target="_blank">Buka Preview</a>
+                <a id="dualViewSampleBtn" class="btn-link btn-outline hidden" href="#" target="_blank">Dual-View Sampel</a>
+                <a id="dualViewFullBtn" class="btn-link btn-outline hidden" href="#" target="_blank">Dual-View Penuh</a>
+                <a id="qcJsonBtn" class="btn-link btn-outline hidden" href="#" target="_blank">Laporan QC (JSON)</a>
+            </div>
+
+            <div class="metrics-grid hidden" id="metricsSection">
+                <div class="metric-card">
+                    <div class="metric-title">Audit Struktural &amp; EBI (v2)</div>
+                    <div class="metric-value" id="qcStatusValue">Memeriksa...</div>
+                    <div class="metric-sub" id="qcMetaSub">-</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-title">Akurasi Teks (CER)</div>
+                    <div class="metric-value" id="cerValue">N/A</div>
+                    <div class="metric-sub">Bandingkan terhadap Ground Truth</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-title">Durasi Komputasi</div>
+                    <div class="metric-value" id="durationValue">Menghitung...</div>
+                    <div class="metric-sub">End-to-End (Marker + DAISY)</div>
+                </div>
+            </div>
+
+            <div id="qcPanel" class="qc-panel hidden">
+                <h2>Checklist Kualitas PEF (Read-Only Auditor)</h2>
+                <ul id="qcChecklist" class="qc-list"></ul>
+                <div id="qcIssuesBox" class="issue-box hidden"></div>
+                <div id="qcCriticalPages" class="meta-line"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/job.js"></script>
+</body>
+</html>

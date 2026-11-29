@@ -63,6 +63,13 @@ class PEFPreviewParser:
         try:
             tree = ET.parse(pef_path)
             root = tree.getroot()
+            
+            vol = root.find(".//pef:volume", namespaces=PEF_NS)
+            if vol is not None:
+                if vol.get("cols") and vol.get("cols").isdigit():
+                    self.max_cols = int(vol.get("cols"))
+                if vol.get("rows") and vol.get("rows").isdigit():
+                    self.max_rows = int(vol.get("rows"))
         except Exception:
             return []
 

@@ -6,8 +6,9 @@ import shutil
 import uuid
 from celery import chain
 from celery.result import AsyncResult
-from fastapi import APIRouter, File, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import APIRouter, File, Form, UploadFile
+from fastapi.responses import JSONResponse, RedirectResponse
+from app.core.layout_generator import LayoutConfig
 from app.core.config import settings
 from app.preview.pef_to_clean_text import PEFPreviewParser
 from app.qc.pef_auditor import run_pef_audit_bundle
@@ -31,8 +32,37 @@ def _to_output_url(abs_path: str | None) -> str | None:
     rel = os.path.relpath(abs_path, settings.OUTPUTS_DIR).replace("\\", "/")
     return f"/data/outputs/{rel}"
 
+def _load_layout_config(task_id: str) -> dict:
+    for base in (settings.OUTPUTS_DIR, settings.WORKDIR_DIR):
+        cfg_path = os.path.join(base, task_id, "layout_config.json")
+        if os.path.exists(cfg_path):
+            try:
+                with open(cfg_path, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                pass
+    return LayoutConfig().to_dict()
+
 @router.post("/upload")
-async def upload_document(file: UploadFile = File(...)):
+async def upload_document(
+    file: UploadFile = File(...),
+    cols: int = Form(settings.BRAILLE_COLS),
+    rows: int = Form(settings.BRAILLE_ROWS),
+    binding_margin: int = Form(settings.BRAILLE_BINDING_MARGIN),
+    duplex: bool = Form(True),
+    heading_box: bool = Form(False),
+):
+    try:
+        cfg = LayoutConfig(
+            cols=cols,
+            rows=rows,
+            binding_margin=binding_margin,
+            duplex=duplex,
+            heading_box=heading_box,
+        )
+    except ValueError as e:
+        return JSONResponse(status_code=422, content={"message": str(e)})
+
     task_id = str(uuid.uuid4())
     logger.info(f"Menerima upload file: {file.filename} dengan Task ID: {task_id}")
 
@@ -45,21 +75,42 @@ async def upload_document(file: UploadFile = File(...)):
     work_dir = os.path.join(settings.WORKDIR_DIR, task_id)
     os.makedirs(work_dir, exist_ok=True)
 
+    with open(os.path.join(work_dir, "layout_config.json"), "w", encoding="utf-8") as lf:
+        json.dump(cfg.to_dict(), lf, indent=2)
+
     workflow = chain(
         run_marker_task.s(pdf_path, work_dir),
-        process_dom_and_daisy_task.s(work_dir, task_id),
+        process_dom_and_daisy_task.s(work_dir, task_id, cfg.to_dict()),
     )
     workflow.apply_async(task_id=task_id)
 
     return JSONResponse(
         status_code=202,
-        content={"message": "Dokumen berhasil diunggah dan masuk antrean.", "task_id": task_id},
+        content={
+            "message": "Dokumen berhasil diunggah dan masuk antrean.",
+            "task_id": task_id,
+            "job_url": f"/jobs/{task_id}",
+            "layout_config": cfg.to_dict(),
+        },
     )
 
 @router.get("/status/{task_id}")
 async def get_task_status(task_id: str):
     task_result = AsyncResult(task_id)
-    response_data = {"task_id": task_id, "status": task_result.status, "message": ""}
+    layout_cfg = _load_layout_config(task_id)
+    output_dir = os.path.join(settings.OUTPUTS_DIR, task_id)
+    qc_report_path = os.path.join(output_dir, "qc_report.json")
+
+    effective_state = task_result.state
+    if effective_state == "PENDING" and os.path.exists(qc_report_path):
+        effective_state = "SUCCESS"
+
+    response_data = {
+        "task_id": task_id,
+        "status": effective_state,
+        "message": "",
+        "layout_config": layout_cfg,
+    }
 
     if task_result.state == "PENDING":
         response_data["message"] = "Menunggu antrean Worker Celery..."
@@ -103,8 +154,7 @@ async def get_task_status(task_id: str):
         # Evaluasi CER
         gt_dir = os.path.join(settings.DATA_DIR, "ground_truth")
         gt_specific = os.path.join(gt_dir, f"{task_id}.brf")
-        gt_default = os.path.join(gt_dir, "ground_truth.brf")
-        gt_path = gt_specific if os.path.exists(gt_specific) else (gt_default if os.path.exists(gt_default) else None)
+        gt_path = gt_specific if os.path.exists(gt_specific) else None
 
         cer_data = {"score": "N/A (Butuh Acuan)", "details": None}
         if brf_path and gt_path:
@@ -144,45 +194,36 @@ async def get_task_status(task_id: str):
 
     return JSONResponse(content=response_data)
 
-@router.get("/preview/view/{task_id}", response_class=HTMLResponse)
-async def get_fullscreen_preview(task_id: str):
-    task_result = AsyncResult(task_id)
-    if task_result.state != "SUCCESS":
-        return HTMLResponse(
-            "<body style='background:#1e1e1e; color:white;'><h2 style='text-align:center; margin-top:50px;'>Tugas belum selesai atau gagal.</h2></body>",
-            status_code=400,
-        )
-
+@router.get("/preview/data/{task_id}")
+async def get_preview_data(task_id: str):
     output_dir = os.path.join(settings.OUTPUTS_DIR, task_id)
     pef_path = _find_output_file(
         output_dir,
         ["source.pef", "pef/source.pef", "result/source.pef"],
         "*.pef",
     )
-
     if not pef_path:
-        error_msg = f"File PEF tidak ditemukan di {output_dir}"
-        logger.error(error_msg)
-        return HTMLResponse(
-            f"<body style='background:#1e1e1e; color:#ff4444;'><h2 style='text-align:center; margin-top:50px;'>{error_msg}</h2></body>",
+        return JSONResponse(
             status_code=404,
+            content={"message": f"File PEF tidak ditemukan untuk task {task_id}."},
         )
 
     try:
-        parser = PEFPreviewParser(cols=settings.BRAILLE_COLS, rows=settings.BRAILLE_ROWS)
+        parser = PEFPreviewParser()
         pages_data = parser.parse_pef(pef_path)
-
-        template_path = os.path.join(settings.BASE_DIR, "frontend", "preview.html")
-        with open(template_path, "r", encoding="utf-8") as f:
-            html_template = f.read()
-
-        html_content = html_template.replace("__TASK_ID_PLACEHOLDER__", task_id)
-        html_content = html_content.replace("__JSON_DATA_PLACEHOLDER__", json.dumps(pages_data))
-
-        return HTMLResponse(content=html_content)
+        return JSONResponse(
+            content={
+                "task_id": task_id,
+                "cols": parser.max_cols,
+                "rows": parser.max_rows,
+                "pages": pages_data,
+            }
+        )
     except Exception as e:
         logger.error(f"Gagal memproses preview: {e}")
-        return HTMLResponse(
-            f"<body style='background:#1e1e1e; color:white;'><h2 style='text-align:center; margin-top:50px;'>Error system: {str(e)}</h2></body>",
-            status_code=500,
-        )
+        return JSONResponse(status_code=500, content={"message": str(e)})
+
+
+@router.get("/preview/view/{task_id}")
+async def redirect_preview_view(task_id: str):
+    return RedirectResponse(url=f"/preview/{task_id}", status_code=307)

@@ -31,8 +31,11 @@
         page-break-before: always;
     }
 
-    /* Penanda halaman referensi (W3C/DAISY) */
+    /* @dynamic-heading-box */
     
+
+    /* Penanda halaman referensi (W3C/DAISY) */
+
     [role="doc-pagebreak"],
     [epub|type~="pagebreak"] {
         display: none;
@@ -162,8 +165,9 @@
         content: '⠰';
     }
 
-    /* Halaman dan margin (39x27) */
+    /* Halaman dan margin */
 
+    /* @dynamic-page-start */
     section.frontmatter {
         page: frontmatter;
     }
@@ -238,4 +242,5 @@
             white-space: pre-wrap;
         }
     }
+    /* @dynamic-page-end */
 }
