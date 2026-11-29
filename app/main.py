@@ -38,3 +38,12 @@ app.include_router(api_router, prefix="/api/v1")
 async def root():
     html_path = os.path.join(FRONTEND_DIR, "index.html")
     return FileResponse(html_path)
+
+@app.get("/jobs/{task_id}")
+async def job_page(task_id: str):
+    return FileResponse(os.path.join(FRONTEND_DIR, "job.html"))
+
+
+@app.get("/preview/{task_id}")
+async def preview_page(task_id: str):
+    return FileResponse(os.path.join(FRONTEND_DIR, "preview.html"))

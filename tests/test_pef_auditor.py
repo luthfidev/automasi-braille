@@ -14,20 +14,20 @@ def test_ebi_decoder_cursive_toggle():
 def test_audit_pef_detects_eight_dot_and_broken_isbn(tmp_path):
     pef_xml = """<?xml version="1.0" encoding="UTF-8"?>
     <pef xmlns="http://www.daisy.org/ns/2008/pef" version="2008-1">
-      <head><meta/></head>
-      <body>
-        <volume cols="39" rows="27" rowgap="0" duplex="true">
-          <section>
-            <page>
-              <row>⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠼⠁</row>
-              <row>⠀⠀⠀⠀⠠⠠⠊⠎⠃⠝⠀⠼⠊⠛⠓⠤</row>
-              <row>⠀⠀⠀⠀⠋⠃⠉⠤⠁⠁⠓⠤⠙⠉⠋⠤⠓</row>
-              <row>⠀⠀⠀⠀⠼⠁⠁⠄⡳⠭⠚⠚⠃⠚⠄</row>
-              <row>⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠼⠁</row>
-            </page>
-          </section>
-        </volume>
-      </body>
+        <head><meta/></head>
+        <body>
+            <volume cols="39" rows="27" rowgap="0" duplex="true">
+                <section>
+                    <page>
+                        <row>⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠼⠁</row>
+                        <row>⠀⠀⠀⠀⠠⠠⠊⠎⠃⠝⠀⠼⠊⠛⠓⠤</row>
+                        <row>⠀⠀⠀⠀⠋⠃⠉⠤⠁⠁⠓⠤⠙⠉⠋⠤⠓</row>
+                        <row>⠀⠀⠀⠀⠼⠁⠁⠄⡳⠭⠚⠚⠃⠚⠄</row>
+                        <row>⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠼⠁</row>
+                    </page>
+                </section>
+            </volume>
+        </body>
     </pef>"""
     pef_file = tmp_path / "sample.pef"
     pef_file.write_text(pef_xml, encoding="utf-8")
@@ -40,3 +40,34 @@ def test_audit_pef_detects_eight_dot_and_broken_isbn(tmp_path):
     assert checklist["broken_hyphen_numbers"] == "WARNING"
     assert len(report["issues"]["eight_dot_errors"]) == 1
     assert len(report["issues"]["broken_number_warnings"]) == 1
+
+def test_audit_pef_simplex_custom_grid(tmp_path):
+    pef_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <pef xmlns="http://www.daisy.org/ns/2008/pef" version="2008-1">
+        <head><meta/></head>
+        <body>
+            <volume cols="32" rows="25" rowgap="0" duplex="false">
+                <section>
+                    <page>
+                        <row>⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠼⠁</row>
+                        <row>⠀⠀⠓⠁⠇⠕⠀⠙⠥⠝⠊⠁</row>
+                        <row>⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠼⠁</row>
+                    </page>
+                    <page>
+                        <row>⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠼⠃</row>
+                        <row>⠀⠀⠓⠁⠇⠁⠍⠁⠝⠀⠙⠥⠁</row>
+                        <row>⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠼⠃</row>
+                    </page>
+                </section>
+            </volume>
+        </body>
+    </pef>"""
+    pef_file = tmp_path / "simplex.pef"
+    pef_file.write_text(pef_xml, encoding="utf-8")
+
+    result = audit_pef(str(pef_file), expected_cols=32, expected_rows=25, binding_margin=2, duplex=False)
+    report = result["report"]
+    assert report["status"] == "PASS"
+    assert report["summary"]["expected_grid"] == "32x25"
+    assert report["summary"]["duplex"] is False
+    assert report["issues"]["duplex_margin_warnings"] == []

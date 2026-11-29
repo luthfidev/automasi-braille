@@ -290,6 +290,7 @@ def audit_pef(
     expected_cols: int = settings.BRAILLE_COLS,
     expected_rows: int = settings.BRAILLE_ROWS,
     binding_margin: int = settings.BRAILLE_BINDING_MARGIN,
+    duplex: bool = True,
 ) -> dict[str, Any]:
     """Audit struktural penuh (read-only) terhadap file .pef dan siapkan data Dual-View."""
     tree = ET.parse(pef_path)
@@ -451,31 +452,32 @@ def audit_pef(
                             })
                             critical_page_numbers.add(total_pages)
 
-                    # Validasi margin duplex per section (ganjil = :right, genap = :left)
-                    is_right_page = (p_in_sec % 2 == 1)
-                    if is_right_page:
-                        for r_idx, b_row in enumerate(body_rows, start=2):
-                            if b_row.strip("⠀"):
-                                leading_blanks = len(b_row) - len(b_row.lstrip("⠀"))
-                                if leading_blanks < binding_margin:
-                                    duplex_margin_warnings.append({
-                                        "page": total_pages,
-                                        "side": "right",
-                                        "line": r_idx,
-                                        "detail": f"Margin kiri hanya {leading_blanks} sel (minimal {binding_margin}).",
-                                    })
-                                    critical_page_numbers.add(total_pages)
-                                    break
-                    else:
-                        max_left_cols = vol_cols - binding_margin
-                        if max_cols > max_left_cols:
-                            duplex_margin_warnings.append({
-                                "page": total_pages,
-                                "side": "left",
-                                "line": 0,
-                                "detail": f"Lebar maksimum {max_cols} sel melanggar margin kanan {binding_margin} (batas {max_left_cols}).",
-                            })
-                            critical_page_numbers.add(total_pages)
+                    # Validasi margin jilid (duplex: ganjil=kiri, genap=kanan; simplex: semua=kiri)
+                    if binding_margin > 0:
+                        check_left_margin = (not duplex) or (p_in_sec % 2 == 1)
+                        if check_left_margin:
+                            for r_idx, b_row in enumerate(body_rows, start=2):
+                                if b_row.strip("⠀"):
+                                    leading_blanks = len(b_row) - len(b_row.lstrip("⠀"))
+                                    if leading_blanks < binding_margin:
+                                        duplex_margin_warnings.append({
+                                            "page": total_pages,
+                                            "side": "right" if duplex else "simplex",
+                                            "line": r_idx,
+                                            "detail": f"Margin kiri hanya {leading_blanks} sel (minimal {binding_margin}).",
+                                        })
+                                        critical_page_numbers.add(total_pages)
+                                        break
+                        else:
+                            max_left_cols = vol_cols - binding_margin
+                            if max_cols > max_left_cols:
+                                duplex_margin_warnings.append({
+                                    "page": total_pages,
+                                    "side": "left",
+                                    "line": 0,
+                                    "detail": f"Lebar maksimum {max_cols} sel melanggar margin kanan {binding_margin} (batas {max_left_cols}).",
+                                })
+                                critical_page_numbers.add(total_pages)
 
                 # Cek garis pemisah print-page-end di baris pertama konten
                 first_non_empty_body = next((r for r in body_rows if r.strip("⠀")), "")
@@ -625,10 +627,14 @@ def audit_pef(
         },
         {
             "id": "duplex_margin",
-            "label": f"Margin Jilid Duplex ({binding_margin} Sel Ganjil/Genap)",
+            "label": (
+                f"Margin Jilid Duplex ({binding_margin} Sel Ganjil/Genap)"
+                if duplex
+                else f"Margin Jilid Simplex ({binding_margin} Sel Kiri)"
+            ),
             "status": "PASS" if not duplex_margin_warnings else "WARNING",
             "detail": (
-                "Margin kiri halaman kanan dan margin kanan halaman kiri sesuai."
+                "Margin jilid sesuai konfigurasi."
                 if not duplex_margin_warnings
                 else f"{len(duplex_margin_warnings)} halaman melanggar batas margin jilid."
             ),
@@ -696,6 +702,7 @@ def audit_pef(
             "blank_page_count": len(blank_pages),
             "expected_grid": f"{expected_cols}x{expected_rows}",
             "binding_margin": binding_margin,
+            "duplex": duplex,
             "toc_pages": toc_pages,
             "toc_resolved_count": toc_resolved_count,
             "toc_unresolved_count": toc_unresolved_count,
@@ -757,12 +764,25 @@ def write_dual_view(
             f.write("\n")
 
 
-def run_pef_audit_bundle(pef_path: str, output_dir: str | None = None) -> dict[str, Any]:
+def run_pef_audit_bundle(
+    pef_path: str,
+    output_dir: str | None = None,
+    expected_cols: int = settings.BRAILLE_COLS,
+    expected_rows: int = settings.BRAILLE_ROWS,
+    binding_margin: int = settings.BRAILLE_BINDING_MARGIN,
+    duplex: bool = True,
+) -> dict[str, Any]:
     """Entrypoint audit PEF (read-only) untuk menghasilkan qc_report.json dan file Dual-View."""
     out_dir = output_dir or os.path.dirname(os.path.abspath(pef_path))
     os.makedirs(out_dir, exist_ok=True)
 
-    result = audit_pef(pef_path)
+    result = audit_pef(
+        pef_path,
+        expected_cols=expected_cols,
+        expected_rows=expected_rows,
+        binding_margin=binding_margin,
+        duplex=duplex,
+    )
     report = result["report"]
     pages = result["pages"]
 
