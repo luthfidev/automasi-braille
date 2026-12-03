@@ -36,9 +36,9 @@ def test_list_and_table_apply_ebi_cleaners():
     assert f"{settings.CAP_PASSAGE_END_TOKEN}smp/MTs" in li_xml
 
     table_block = {
-        "block_type": "Table",
-        "html": "<table><thead><tr><th>Kode</th></tr></thead><tbody><tr><td>5a SMP/MTs</td></tr></tbody></table>",
-    }
+            "block_type": "Table",
+            "html": "<table><thead><tr><th>Kode</th><th>Ket</th></tr></thead><tbody><tr><td>5a SMP/MTs</td><td>Aktif</td></tr></tbody></table>",
+        }
     TableProcessor().process(table_block, parent, builder)
     td_xml = ET.tostring(parent.find(".//td"), encoding="unicode")
     assert '<span class="nonum"' in td_xml
@@ -75,3 +75,59 @@ def test_reorder_preserves_marker_order_without_media():
     ]
     result = reorder_page_blocks(blocks)
     assert [b["html"] for b in result] == ["<p>Kolom 1 bawah</p>", "<p>Kolom 2 atas</p>"]
+
+def test_toc_processor_ignores_isbn_and_figure_list_and_parses_table():
+    builder = XHTMLBuilder()
+    section = ET.Element("section")
+
+    toc_header = {"block_type": "SectionHeader", "html": "<h2>Daftar Isi</h2>"}
+    toc_table = {
+        "block_type": "TableOfContents",
+        "html": (
+            "<table>"
+            "<tr><th>Kata Pengantar</th><th>iii</th></tr>"
+            "<tr><td>A. Keberagaman Sosial dan</td><td>65</td></tr>"
+            "<tr><td>Budaya</td><td></td></tr>"
+            "<tr><td>B. Gotong Royong</td><td>73</td></tr>"
+            "</table>"
+        ),
+    }
+    fig_list = {
+        "block_type": "TableOfContents",
+        "html": "<p>Gambar 3.2 Kehidupan masyarakat pada zaman Kerajaan Majapahit ... 68</p>",
+    }
+    isbn_block = {
+        "block_type": "Text",
+        "html": "<p>ISBN: 978-623-194-650-8 (jil.4 PDF)</p>",
+    }
+
+    for blk in (toc_header, toc_table, fig_list, isbn_block):
+        builder.process_block(blk, section)
+
+    navs = section.findall("nav")
+    assert len(navs) == 1
+    links = navs[0].findall(".//a")
+    assert [(a.get("href"), "".join(a.itertext())) for a in links] == [
+        ("#p_iii", "Kata Pengantar"),
+        ("#p_65", "A. Keberagaman Sosial dan Budaya"),
+        ("#p_73", "B. Gotong Royong"),
+    ]
+
+def test_table_processor_unwraps_single_col_and_marks_non_empty_th():
+    builder = XHTMLBuilder()
+    section = ET.Element("section")
+
+    one_col = {"block_type": "Table", "html": "<table><thead><tr><th>Judul Salah Tabel</th></tr></thead></table>"}
+    multi_col = {
+        "block_type": "Table",
+        "html": "<table><thead><tr><th></th><th>Huruf</th></tr></thead><tbody><tr><td>A</td><td>a</td></tr></tbody></table>",
+    }
+
+    builder.process_block(one_col, section)
+    builder.process_block(multi_col, section)
+
+    assert len(section.findall("p")) == 1
+    assert len(section.findall("table")) == 1
+    ths = section.findall(".//th")
+    assert ths[0].get("class") is None
+    assert ths[1].get("class") == "has-label"

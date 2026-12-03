@@ -129,6 +129,14 @@ class TableProcessor(BlockProcessor):
             if not rows:
                 continue
 
+            max_cols = max((len(r.find_all(['th', 'td'])) for r in rows), default=0)
+            if max_cols <= 1:
+                for r in rows:
+                    for cell in r.find_all(['th', 'td']):
+                        if cell.get_text(strip=True):
+                            builder_context.append_rich_text(parent_node, "p", cell.decode_contents())
+                continue
+
             # Bangun tabel semantik untuk _tables.scss
             table_el = ET.SubElement(parent_node, "table")
             thead_soup = soup.find('thead')
@@ -152,6 +160,8 @@ class TableProcessor(BlockProcessor):
                         if cell.get('rowspan') and str(cell.get('rowspan')).isdigit():
                             th_el.set("rowspan", str(cell.get('rowspan')))
                         builder_context.populate_rich_element(th_el, cell.decode_contents())
+                        if "".join(th_el.itertext()).strip():
+                            th_el.set("class", "has-label")
 
             if body_rows:
                 tbody_el = ET.SubElement(table_el, "tbody")
@@ -246,11 +256,80 @@ class PictureProcessor(BlockProcessor):
                 builder_context.append_rich_text(parent_node, "p", block.get('html', ''))
 
 class TOCProcessor(BlockProcessor):
+    _TOC_DASH_RE = re.compile(r'(?<!\d)(?:[—–\-]+|\.{2,})\s*(\d+|[ivxlc]+)(?=\s|$)', re.IGNORECASE)
+    _NEW_TOC_ITEM_RE = re.compile(r'^(?:Bab|Bagian|Tema|[A-Z]\.\s|\d+\.\s)', re.IGNORECASE)
+
+    @classmethod
+    def _is_non_toc_list_block(cls, text: str) -> bool:
+        has_fig_or_tbl = bool(re.search(r'\b(?:Gambar|Tabel|Bagan)\s+\d+(?:\.\d+)?\b', text))
+        has_real_toc = bool(re.search(r'\b(?:Bab\s+\d+|Bab\s+[IVX]+|Kata\s+Pengantar|Daftar\s+Isi|Prakata)\b', text, re.IGNORECASE))
+        return has_fig_or_tbl and not has_real_toc
+
+    @classmethod
+    def _extract_table_toc_entries(cls, html_content: str) -> list[tuple[str, str]]:
+        rows = re.findall(r'<tr[^>]*>(.*?)</tr>', html_content, flags=re.IGNORECASE | re.DOTALL)
+        entries: list[tuple[str, str]] = []
+        pending_title_parts: list[str] = []
+
+        for row in rows:
+            cells = [
+                get_raw_text(c).strip()
+                for c in re.findall(r'<t[hd][^>]*>(.*?)</t[hd]>', row, flags=re.IGNORECASE | re.DOTALL)
+            ]
+            non_empty = [c for c in cells if c]
+            if not non_empty:
+                continue
+
+            last_cell = cells[-1] if cells else ""
+            is_page_last = bool(
+                re.fullmatch(r'\d+|[ivxlc]+', last_cell, flags=re.IGNORECASE)
+                and (last_cell.isdigit() or is_valid_roman_page(last_cell))
+            )
+
+            if is_page_last and len(cells) >= 2:
+                left_text = " ".join(c for c in cells[:-1] if c).strip()
+                if left_text and cls._NEW_TOC_ITEM_RE.match(left_text) and pending_title_parts:
+                    pending_title_parts = []
+                if left_text:
+                    pending_title_parts.append(left_text)
+                title = " ".join(pending_title_parts).strip()
+                if title:
+                    entries.append((title, last_cell))
+                    pending_title_parts = []
+            else:
+                row_text = " ".join(non_empty).strip()
+                m_inline = re.match(r'^(.+?)\s+(\d+|[ivxlc]+)$', row_text, flags=re.IGNORECASE)
+                if m_inline and (m_inline.group(2).isdigit() or is_valid_roman_page(m_inline.group(2))):
+                    if cls._NEW_TOC_ITEM_RE.match(m_inline.group(1).strip()) and pending_title_parts:
+                        pending_title_parts = []
+                    pending_title_parts.append(m_inline.group(1).strip())
+                    entries.append((" ".join(pending_title_parts).strip(), m_inline.group(2).strip()))
+                    pending_title_parts = []
+                elif cls._NEW_TOC_ITEM_RE.match(row_text):
+                    pending_title_parts = [row_text]
+                elif not pending_title_parts and entries:
+                    prev_title, prev_page = entries[-1]
+                    entries[-1] = (f"{prev_title} {row_text}".strip(), prev_page)
+                else:
+                    pending_title_parts.append(row_text)
+
+        return entries
+
     def can_process(self, block: dict, context: 'XHTMLBuilder') -> bool:
         b_type = block.get('block_type')
         text = get_raw_text(block.get('html', '')).strip()
 
+        if re.search(r'\bISBN\b', text, re.IGNORECASE):
+            if context.is_in_toc_mode:
+                context.is_in_toc_mode = False
+                context.last_toc_node = None
+            return False
+
         if b_type in ['TableOfContents', 'TOCItem']:
+            if self._is_non_toc_list_block(text):
+                context.is_in_toc_mode = False
+                context.last_toc_node = None
+                return False
             context.is_in_toc_mode = True
             return True
 
@@ -259,12 +338,17 @@ class TOCProcessor(BlockProcessor):
             return True
 
         if context.is_in_toc_mode:
-            if b_type == 'SectionHeader' and not re.search(r'[—–\-]\s*(\d+|[ivxlc]+)\s*$', text, re.IGNORECASE):
+            if b_type == 'SectionHeader' and not re.search(r'(?<!\d)[—–\-]\s*(\d+|[ivxlc]+)\s*$', text, re.IGNORECASE):
                 context.is_in_toc_mode = False
                 context.last_toc_node = None
                 return False
 
-            if re.search(r'(?:[—–\-]+|\.{2,})\s*(\d+|[ivxlc]+)(?=\s|$)', text, re.IGNORECASE):
+            if self._is_non_toc_list_block(text):
+                context.is_in_toc_mode = False
+                context.last_toc_node = None
+                return False
+
+            if self._TOC_DASH_RE.search(text):
                 return True
 
             m_plain = re.match(r'^(.+?)\s+(\d+|[ivxlc]+)$', text, flags=re.IGNORECASE)
@@ -278,7 +362,7 @@ class TOCProcessor(BlockProcessor):
             return False
 
         return False
-    
+
     def process(self, block: dict, parent_node, builder_context: 'XHTMLBuilder'):
         builder_context.last_list_node = None
         b_type = block.get('block_type')
@@ -295,7 +379,8 @@ class TOCProcessor(BlockProcessor):
 
         if not html_content:
             for child in block.get('children') or []:
-                if child: builder_context.process_block(child, parent_node)
+                if child:
+                    builder_context.process_block(child, parent_node)
             return
 
         if builder_context.last_toc_node is not None:
@@ -305,14 +390,17 @@ class TOCProcessor(BlockProcessor):
             ul_node = ET.SubElement(nav_node, "ul")
             builder_context.last_toc_node = ul_node
 
-        # Pecah entri TOC yang digabung dalam satu paragraf oleh Marker
-        entries = re.findall(
-            r'(.+?)\s*(?:[—–\-]+|\.{2,})\s*(\d+|[ivxlc]+)(?=\s|$)',
-            raw_text,
-            flags=re.IGNORECASE,
-        )
+        entries: list[tuple[str, str]] = []
+        if re.search(r'<table\b', html_content, flags=re.IGNORECASE):
+            entries = self._extract_table_toc_entries(html_content)
 
-        # Fallback untuk format TOC tanpa garis/titik
+        if not entries:
+            entries = re.findall(
+                r'(.+?)\s*(?<!\d)(?:[—–\-]+|\.{2,})\s*(\d+|[ivxlc]+)(?=\s|$)',
+                raw_text,
+                flags=re.IGNORECASE,
+            )
+
         if not entries:
             m_plain = re.match(r'^(.+?)\s+(\d+|[ivxlc]+)$', raw_text, flags=re.IGNORECASE)
             if m_plain:
@@ -322,7 +410,9 @@ class TOCProcessor(BlockProcessor):
 
         if entries:
             for title_part, page_part in entries:
-                clean_title = title_part.strip()
+                clean_title = re.sub(r'\.{2,}|…+|·{2,}', ' ', title_part)
+                clean_title = re.sub(r'[\s\.—–\-]+$', '', clean_title)
+                clean_title = re.sub(r'\s{2,}', ' ', clean_title).strip()
                 clean_page = page_part.strip()
                 if not clean_title or not clean_page:
                     continue

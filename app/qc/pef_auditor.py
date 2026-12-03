@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from typing import Any
 
+from collections import Counter
 from app.core.config import settings
 
 PEF_NS = {"pef": "http://www.daisy.org/ns/2008/pef"}
@@ -31,7 +32,6 @@ BRAILLE_SINGLE_PUNCT = {
     "⠯": "&", "⠿": "|", "⠜": ">",
 }
 
-
 def int_to_lower_roman(num: int) -> str:
     if num <= 0:
         return ""
@@ -47,16 +47,13 @@ def int_to_lower_roman(num: int) -> str:
             num -= val
     return "".join(res)
 
-
 def is_braille_unicode(ch: str) -> bool:
     code = ord(ch)
     return 0x2800 <= code <= 0x28FF
 
-
 def is_six_dot_braille(ch: str) -> bool:
     code = ord(ch)
     return 0x2800 <= code <= 0x283F
-
 
 class EBIBrailleDecoder:
     """
@@ -285,12 +282,69 @@ def decode_braille_line(braille_str: str, show_cursive: bool = True) -> str:
         show_cursive=show_cursive,
     )
 
+def _load_defined_table_chars(table_path: str | None = None) -> set[str]:
+    """Baca karakter yang terdefinisi pada tabel Liblouis id-g1.utb."""
+    defined = set(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        " \t\r\n\u00a0\u200b\ue001\ue002\ue003\ue004"
+    )
+    path = table_path or settings.CUSTOM_TABLE_PATH
+    if not os.path.exists(path):
+        return defined
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split()
+            if len(parts) < 3:
+                continue
+            idx = 1 if parts[0] not in ("noback", "nofor") else 2
+            if idx + 1 >= len(parts):
+                continue
+            op, token = parts[idx - 1], parts[idx]
+            if op in ("letter", "lowercase", "uppercase", "digit", "punctuation", "sign", "math", "space", "always"):
+                if len(token) == 1:
+                    defined.add(token)
+                elif re.fullmatch(r'\\x[0-9a-fA-F]{4}', token):
+                    defined.add(chr(int(token[2:], 16)))
+    return defined
+
+
+def _scan_unmapped_xhtml_symbols(pef_path: str, xhtml_path: str | None = None) -> dict[str, int]:
+    """Pindai karakter di .xhtml yang tidak terdaftar di id-g1.utb agar simbol asli tetap terlapor."""
+    candidate = xhtml_path
+    if not candidate:
+        norm_pef = os.path.normpath(pef_path)
+        parts = norm_pef.split(os.sep)
+        if "outputs" in parts:
+            idx = parts.index("outputs")
+            if idx + 1 < len(parts):
+                tid = parts[idx + 1]
+                auto_xhtml = os.path.join(settings.WORKDIR_DIR, tid, f"{tid}.xhtml")
+                if os.path.exists(auto_xhtml):
+                    candidate = auto_xhtml
+    if not candidate or not os.path.exists(candidate):
+        return {}
+
+    try:
+        root = ET.parse(candidate).getroot()
+        ns = "{http://www.w3.org/1999/xhtml}"
+        body = root.find(f".//{ns}body")
+        target = body if body is not None else root
+        defined = _load_defined_table_chars()
+        counts = Counter(ch for ch in "".join(target.itertext()) if ch not in defined)
+        return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+    except Exception:
+        return {}
+
 def audit_pef(
     pef_path: str,
     expected_cols: int = settings.BRAILLE_COLS,
     expected_rows: int = settings.BRAILLE_ROWS,
     binding_margin: int = settings.BRAILLE_BINDING_MARGIN,
     duplex: bool = True,
+    xhtml_path: str | None = None,
 ) -> dict[str, Any]:
     """Audit struktural penuh (read-only) terhadap file .pef dan siapkan data Dual-View."""
     tree = ET.parse(pef_path)
@@ -306,6 +360,8 @@ def audit_pef(
     grid_row_errors: list[dict[str, Any]] = []
     non_braille_errors: list[dict[str, Any]] = []
     eight_dot_errors: list[dict[str, Any]] = []
+    unmapped_symbol_warnings: list[dict] = []
+    total_unmapped_cells = 0
     top_of_page_warnings: list[dict[str, Any]] = []
     blank_pages: list[dict[str, Any]] = []
     duplex_margin_warnings: list[dict[str, Any]] = []
@@ -398,6 +454,17 @@ def audit_pef(
                             "page": total_pages,
                             "line": r_idx,
                             "chars": "".join(sorted(set(bad_8dot))),
+                            "latin_preview": decode_braille_line(row_text).strip(),
+                        })
+                        critical_page_numbers.add(total_pages)
+                    
+                    full6_count = row_text.count("\u283f")
+                    if full6_count:
+                        total_unmapped_cells += full6_count
+                        unmapped_symbol_warnings.append({
+                            "page": total_pages,
+                            "line": r_idx,
+                            "count": full6_count,
                             "latin_preview": decode_braille_line(row_text).strip(),
                         })
                         critical_page_numbers.add(total_pages)
@@ -584,6 +651,11 @@ def audit_pef(
     toc_missing_spacing = toc_resolved_count - toc_valid_spacing
     toc_unresolved_count = len(toc_unresolved_entries)
 
+    unmapped_symbols_breakdown = _scan_unmapped_xhtml_symbols(pef_path, xhtml_path=xhtml_path)
+    symbol_summary = ", ".join(
+        f"'{ch}' (U+{ord(ch):04X}: {cnt}x)" for ch, cnt in list(unmapped_symbols_breakdown.items())[:10]
+    )
+
     checklist = [
         {
             "id": "grid_cols",
@@ -613,6 +685,19 @@ def audit_pef(
                 "100% karakter berupa Braille 6-titik valid (U+2800–U+283F)."
                 if (not non_braille_errors and not eight_dot_errors)
                 else f"{len(non_braille_errors)} baris non-Braille, {len(eight_dot_errors)} baris fallback 7/8-titik (simbol belum terdaftar di id-g1.utb)."
+            ),
+        },
+        {
+            "id": "unmapped_symbols",
+            "label": "Simbol Belum Terpetakan EBI (Sel Penuh ⠿)",
+            "status": "PASS" if not unmapped_symbol_warnings else "WARNING",
+            "detail": (
+                "Seluruh simbol terpetakan pada tabel EBI id-g1.utb (0 sel penuh ⠿)."
+                if not unmapped_symbol_warnings
+                else (
+                    f"Ditemukan {total_unmapped_cells} sel penuh (⠿) pada {len(unmapped_symbol_warnings)} baris"
+                    + (f" — simbol asal: {symbol_summary}." if symbol_summary else ".")
+                )
             ),
         },
         {
@@ -709,6 +794,8 @@ def audit_pef(
             "section_start_pages": section_start_pages,
             "separator_page_count": len(separator_pages),
             "cursive_page_count": len(cursive_pages),
+            "unmapped_symbol_count": total_unmapped_cells,
+            "unmapped_symbols_breakdown": unmapped_symbols_breakdown,
         },
         "checklist": checklist,
         "issues": {
@@ -722,6 +809,7 @@ def audit_pef(
             "top_of_page_warnings": top_of_page_warnings[:50],
             "blank_pages": blank_pages,
             "broken_number_warnings": broken_number_warnings[:50],
+            "unmapped_symbol_warnings": unmapped_symbol_warnings[:50],
         },
         "toc_audit": {
             "resolved": toc_resolved_entries,
@@ -731,7 +819,6 @@ def audit_pef(
     }
 
     return {"report": report, "pages": page_records}
-
 
 def write_dual_view(
     pages: list[dict[str, Any]],
@@ -762,7 +849,6 @@ def write_dual_view(
                 f.write(f"{idx:02d} [{len(b_row):02d}] B: |{b_row}|\n")
                 f.write(f"        L: |{latin_row}|\n")
             f.write("\n")
-
 
 def run_pef_audit_bundle(
     pef_path: str,
@@ -802,7 +888,6 @@ def run_pef_audit_bundle(
         "dual_view_sample_path": sample_dv_path,
         "report": report,
     }
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Auditor Struktural & Generator Dual-View PEF v2")
