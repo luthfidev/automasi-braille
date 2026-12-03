@@ -222,21 +222,30 @@ def convert_json_to_xhtml(json_path, output_path):
     final_hr = ET.SubElement(current_section_node, "hr")
     final_hr.set("class", "final-border")
 
-    ET.indent(html, space="  ", level=0)
+    _CONTAINER_TAGS = {
+        "html", "head", "body", "section", "nav",
+        "ul", "ol", "table", "thead", "tbody", "tfoot", "tr",
+    }
+
+    def _indent_containers(elem: ET.Element, level: int = 0):
+        tag_name = elem.tag.split("}")[-1].lower()
+        if tag_name not in _CONTAINER_TAGS or len(elem) == 0:
+            return
+        indent = "\n" + "  " * (level + 1)
+        if not elem.text or not elem.text.strip():
+            elem.text = indent
+        for idx_c, child in enumerate(elem):
+            _indent_containers(child, level + 1)
+            if not child.tail or not child.tail.strip():
+                child.tail = indent if idx_c < len(elem) - 1 else ("\n" + "  " * level)
+
+    _indent_containers(html, level=0)
     xml_bytes = ET.tostring(html, encoding='utf-8', method='xml')
     xml_str = xml_bytes.decode('utf-8', errors='ignore')
 
     xml_str = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f\ufffd\ufffe\uffff]', '', xml_str)
     xml_str = re.sub(r'&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)', '&amp;', xml_str)
 
-    try:
-        parsed = minidom.parseString(xml_str.encode('utf-8'))
-        pretty_xml = parsed.toprettyxml(indent="  ")
-        body_xml = '\n'.join([line for line in pretty_xml.split('\n')[1:] if line.strip()])
-    except Exception as e:
-        print(f"[WARN] minidom gagal ({e}), fallback ke ET.indent")
-        body_xml = xml_str
-
     with open(output_path, 'w', encoding='utf-8') as f:
         f.write('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n')
-        f.write(body_xml)
+        f.write(xml_str)

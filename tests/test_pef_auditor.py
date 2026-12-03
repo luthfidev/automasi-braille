@@ -71,3 +71,32 @@ def test_audit_pef_simplex_custom_grid(tmp_path):
     assert report["summary"]["expected_grid"] == "32x25"
     assert report["summary"]["duplex"] is False
     assert report["issues"]["duplex_margin_warnings"] == []
+
+def test_audit_pef_flags_unmapped_full_six_dot_cells(tmp_path):
+    pef = tmp_path / "unmapped.pef"
+    xhtml = tmp_path / "unmapped.xhtml"
+    xhtml.write_text(
+        '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>id_user [ə]</p></body></html>',
+        encoding="utf-8",
+    )
+    row_hdr = "⠀" * 37 + "⠼⠁"
+    row_body = "⠀⠀⠀⠀⠊⠙⠿⠥⠎⠑⠗⠀⠿⠿⠿"
+    row_ftr = "⠀" * 37 + "⠼⠁"
+    pef.write_text(
+        f"""<?xml version="1.0" encoding="UTF-8"?>
+        <pef xmlns="http://www.daisy.org/ns/2008/pef" version="2008-1">
+            <body><volume cols="39" rows="27" rowgap="0" duplex="true"><section><page>
+                <row>{row_hdr}</row>
+                <row>{row_body}</row>
+                <row>{row_ftr}</row>
+            </page></section></volume></body>
+        </pef>""",
+        encoding="utf-8",
+    )
+
+    res = audit_pef(str(pef), xhtml_path=str(xhtml))["report"]
+    assert res["status"] == "NEEDS_REVIEW"
+    assert res["summary"]["unmapped_symbol_count"] == 4
+    assert res["summary"]["unmapped_symbols_breakdown"] == {"[": 1, "]": 1, "_": 1, "ə": 1}
+    unmapped_item = next(c for c in res["checklist"] if c["id"] == "unmapped_symbols")
+    assert unmapped_item["status"] == "WARNING"

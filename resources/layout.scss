@@ -100,6 +100,7 @@
         }
 
         /* Tabel lebar -> format linear berlabel header */
+        /* Tabel lebar -> format linear berlabel header */
         &%layout2 {
             @include table-nested-list(
                 $header-suffix: ": ",
@@ -116,6 +117,13 @@
                         content: "; ";
                     }
                 }
+            }
+
+            th::after {
+                content: none;
+            }
+            th.has-label::after {
+                content: ": ";
             }
         }
     }
@@ -160,12 +168,12 @@
         content: ' ' leader('⠄') ' ' target-string(attr(href), print-page) "\00A0\00A0" target-counter(attr(href), page, lower-roman);
     }
 
-    /* Gaya teks dan pelindung nonumsign */
     span.nonum::before {
         content: '⠰';
+        text-transform: none;
     }
 
-    /* Halaman dan margin */
+    /* @dynamic-final-border */
 
     /* @dynamic-page-start */
     section.frontmatter {

@@ -3,6 +3,7 @@ import re
 from app.core.config import settings
 
 HEADING_BOX_MARKER = "/* @dynamic-heading-box */"
+FINAL_BORDER_MARKER = "/* @dynamic-final-border */"
 PAGE_BLOCK_RE = re.compile(
     r"/\*\s*@dynamic-page-start\s*\*/.*?/\*\s*@dynamic-page-end\s*\*/",
     re.DOTALL,
@@ -43,11 +44,29 @@ class LayoutConfig:
 
 def _build_heading_box_scss() -> str:
     return """    section > h1, section > h2 {
-        border: 1 solid;
+        border: ⠒ ⠸ ⠒ ⠇;
         padding: 0 1;
         margin-top: 1;
         margin-bottom: 1;
     }"""
+
+def _build_final_border_scss(cfg: LayoutConfig) -> str:
+    """Kepmendiknas No. 53/U/2000 Bagian D.15: garis tutup titik 2-5 maks 2/3 baris di tengah."""
+    content_width = cfg.cols - cfg.binding_margin
+    border_len = max(1, (content_width * 2) // 3)
+    dots = "⠒" * border_len
+    return f"""    hr.final-border {{
+        display: block;
+        text-align: center;
+        text-indent: 0;
+        margin-top: 1;
+        page-break-before: avoid;
+    }}
+
+    hr.final-border::before {{
+        content: "{dots}";
+        text-transform: none;
+    }}"""
 
 def _build_left_margin_content(expr: str, margin: int) -> str:
     if margin <= 0:
@@ -164,8 +183,11 @@ def render_layout_scss(cfg: LayoutConfig, template_path: str | None = None) -> s
         raise ValueError(f"Penanda {HEADING_BOX_MARKER} tidak ditemukan di {src_path}")
     if not PAGE_BLOCK_RE.search(template):
         raise ValueError(f"Blok @dynamic-page-start/end tidak ditemukan di {src_path}")
+    if FINAL_BORDER_MARKER not in template:
+        raise ValueError(f"Penanda {FINAL_BORDER_MARKER} tidak ditemukan di {src_path}")
 
     heading_block = _build_heading_box_scss() if cfg.heading_box else ""
     rendered = template.replace(HEADING_BOX_MARKER, heading_block, 1)
+    rendered = rendered.replace(FINAL_BORDER_MARKER, _build_final_border_scss(cfg), 1)
     rendered = PAGE_BLOCK_RE.sub(lambda _: _build_page_rules_scss(cfg), rendered, count=1)
     return rendered
